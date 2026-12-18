@@ -40,7 +40,7 @@ func CORS(origins []string) func(http.Handler) http.Handler {
 			if o := r.Header.Get("Origin"); o != "" && allowed[o] {
 				w.Header().Set("Access-Control-Allow-Origin", o)
 				w.Header().Set("Vary", "Origin")
-				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept-Language")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			}
 			if r.Method == http.MethodOptions {
