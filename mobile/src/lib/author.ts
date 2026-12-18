@@ -5,8 +5,6 @@ export const author = {
   stack: 'Go · Node.js · React · React Native · TypeScript · PostgreSQL · AWS',
   city: 'Medellín, Colombia',
   email: 'luisposadacano12@gmail.com',
-  phone: '+57 312 431 8484',
-  phoneE164: '573124318484',
   linkedin: 'https://www.linkedin.com/in/luis-fernando-posada-cano-202657168/',
   github: 'https://github.com/lfposadac',
   repo: 'https://github.com/lfposadac/orbita-erp',
