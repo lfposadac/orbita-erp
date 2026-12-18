@@ -2,7 +2,7 @@
 
 ## Requisitos
 
-- Un servidor Linux con Docker y Docker Compose v2 (2 vCPU y 2 GB de RAM sobran para una pyme; con Ollama local, 8 GB o más y, si es posible, GPU).
+- Un servidor Linux con Docker y Docker Compose v2 (2 vCPU y 2 GB de RAM sobran para una pyme; con Ollama local, 8 GB o más y, si es posible, GPU). Para más de 50 personas simultáneas, ver [escalabilidad](scaling.md).
 - Un dominio apuntando al servidor, si se expone a internet.
 
 ## Primera instalación
@@ -21,10 +21,15 @@ Edita `.env`:
 | `WEB_PORT` | | Puerto publicado (8080 por defecto) |
 | `TZ` | | Zona horaria para "hoy", vencimientos y reportes (`America/Bogota`) |
 | `ALLOW_SIGNUP` | | `false` en instalaciones de una sola empresa: nadie externo puede registrarse |
+| `TRUST_PROXY` | | `true` solo detrás de un proxy propio (nginx, Caddy, Render): toma la IP real de la última entrada de `X-Forwarded-For`. Ya viene en `true` en `compose.yaml` |
+| `CORS_ORIGINS` | | Orígenes permitidos separados por coma, si el frontend se sirve desde otro dominio |
+| `DEMO_MODE` | | `true` recrea la empresa demo en cada arranque. Nunca en producción |
 | `ACCESS_TOKEN_TTL` | | Vida del access token JWT (`15m`) |
 | `REFRESH_TOKEN_TTL` | | Un refresh token caduca si no se usa en este tiempo (`24h`) |
 | `SESSION_MAX_TTL` | | Vida máxima de una sesión aunque se renueve (`168h`) |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`, `AI_TIMEOUT` | | Asistente de IA; ver [ai-assistant.md](ai-assistant.md) |
+| `AI_MAX_CONCURRENT` | | Llamadas simultáneas al proveedor de IA por instancia (`8`) |
+| `DATABASE_URL` | | La arma `compose.yaml`. Acepta `pool_max_conns=N` para el pool de conexiones (por defecto 4 o el número de CPU) |
 
 ```bash
 docker compose up -d --build
@@ -90,7 +95,8 @@ Así está publicada la demo de [lfposadac.github.io/orbita-erp](https://lfposad
 | Pieza | Dónde | Cómo |
 | --- | --- | --- |
 | API Go + PostgreSQL | Render, plan gratuito | [`render.yaml`](../render.yaml) (Blueprint) |
-| App Expo exportada a web | GitHub Pages | [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) |
+| Web React | GitHub Pages, raíz | [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) |
+| App Expo exportada a web | GitHub Pages, `/app/` | el mismo workflow |
 
 **API en Render**
 
@@ -100,8 +106,10 @@ Así está publicada la demo de [lfposadac.github.io/orbita-erp](https://lfposad
 
 Límites del plan gratuito: la API se apaga tras 15 minutos sin tráfico y tarda alrededor de un minuto en despertar (la app lo avisa y espera hasta 2 minutos), y **la base de datos gratuita vence a los 30 días**. Como la demo se recrea sola, al vencer basta con crear otra base (en Render o en un proveedor con plan gratuito permanente como Neon) y cambiar `DATABASE_URL`.
 
-**App web en GitHub Pages**
+**Web y app en GitHub Pages**
 
 1. Settings > Pages > Source: **GitHub Actions**. Requiere repositorio público en el plan gratuito de GitHub.
-2. Cada push a `main` que toque `mobile/` publica la app. La URL de la API se toma de la variable de repositorio `API_URL` (Settings > Secrets and variables > Actions > Variables) o, si no existe, de `https://orbita-api-we9j.onrender.com`.
-3. `EXPO_BASE_URL=/orbita-erp` hace que los recursos se sirvan bajo la subruta del repositorio, y el `404.html` (copia de `index.html`) permite abrir enlaces directos como `/orbita-erp/autor`.
+2. Cada push a `main` que toque `frontend/` o `mobile/` compila las dos: la web React queda en la raíz (`BASE_PATH=/orbita-erp/`) y la app Expo en `/app/` (`EXPO_BASE_URL=/orbita-erp/app`). La URL de la API se toma de la variable de repositorio `API_URL` (Settings > Secrets and variables > Actions > Variables) o, si no existe, de `https://orbita-api-we9j.onrender.com`.
+3. El `404.html` (copia del `index.html` de la web) permite abrir enlaces directos como `/orbita-erp/ventas?kind=invoice`. GitHub Pages solo admite un `404.html` por sitio, así que un enlace directo a una pantalla interna de la app Expo abre su inicio.
+4. `VITE_ALLOW_EMBED=true` y `EXPO_PUBLIC_ALLOW_EMBED=true` permiten mostrar la demo dentro de simuladores de teléfono y portafolios (por defecto se bloquea; ver [frontend.md](frontend.md#seguridad-en-el-cliente)).
+5. La CSP va como `<meta>` en el HTML, porque GitHub Pages no permite cabeceras propias.

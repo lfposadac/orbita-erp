@@ -223,44 +223,64 @@ func monthBounds(t time.Time) (time.Time, time.Time) {
 	return start, start.AddDate(0, 1, -1)
 }
 
+// dashboardKPIs son los indicadores del tablero.
+type dashboardKPIs struct {
+	SalesMonth     float64 `json:"sales_month"`
+	SalesPrevMonth float64 `json:"sales_prev_month"`
+	InvoicesMonth  int     `json:"invoices_month"`
+	Receivable     float64 `json:"receivable"`
+	OverdueAmount  float64 `json:"overdue_amount"`
+	OverdueCount   int     `json:"overdue_count"`
+	OpenPipeline   float64 `json:"open_pipeline"`
+	Weighted       float64 `json:"weighted_pipeline"`
+	WonMonth       float64 `json:"won_month"`
+	WinRate        float64 `json:"win_rate"`
+	Customers      int     `json:"customers"`
+}
+
+// DashboardData es la respuesta de GET /api/dashboard.
+type DashboardData struct {
+	KPIs       dashboardKPIs    `json:"kpis"`
+	ByMonth    []MonthSales     `json:"sales_by_month"`
+	Pipeline   []StageSummary   `json:"pipeline"`
+	TopProd    []TopProduct     `json:"top_products"`
+	LowStock   []LowStockItem   `json:"low_stock"`
+	Overdue    []OverdueInvoice `json:"overdue"`
+	Activities []crm.Activity   `json:"upcoming_activities"`
+}
+
+// dashboard sirve el tablero desde una caché por empresa (30 s, con
+// coalescencia): los datos son iguales para todos los usuarios de la misma
+// empresa, así que cien personas abriendo el tablero cuestan una consulta.
+// Cualquier escritura de la empresa la invalida (ver server.invalidateOnWrite).
 func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	p := httpx.Principal(r)
-	ctx := r.Context()
+	// WithoutCancel: si quien disparó el cálculo cierra la conexión, los demás
+	// que esperan el mismo resultado no deben recibir un error.
+	ctx := context.WithoutCancel(r.Context())
+	out, err := h.cache.Get(p.TenantID, func() (DashboardData, error) { return h.buildDashboard(ctx, p.TenantID) })
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+// InvalidateDashboard descarta el tablero en caché de una empresa.
+func (h *Handler) InvalidateDashboard(tenantID string) { h.cache.Invalidate(tenantID) }
+
+func (h *Handler) buildDashboard(ctx context.Context, tenantID string) (DashboardData, error) {
+	var out DashboardData
 	now := time.Now()
 	mStart, mEnd := monthBounds(now)
 	pStart, pEnd := monthBounds(mStart.AddDate(0, -1, 0))
-
-	type kpis struct {
-		SalesMonth     float64 `json:"sales_month"`
-		SalesPrevMonth float64 `json:"sales_prev_month"`
-		InvoicesMonth  int     `json:"invoices_month"`
-		Receivable     float64 `json:"receivable"`
-		OverdueAmount  float64 `json:"overdue_amount"`
-		OverdueCount   int     `json:"overdue_count"`
-		OpenPipeline   float64 `json:"open_pipeline"`
-		Weighted       float64 `json:"weighted_pipeline"`
-		WonMonth       float64 `json:"won_month"`
-		WinRate        float64 `json:"win_rate"`
-		Customers      int     `json:"customers"`
-	}
-	var out struct {
-		KPIs       kpis             `json:"kpis"`
-		ByMonth    []MonthSales     `json:"sales_by_month"`
-		Pipeline   []StageSummary   `json:"pipeline"`
-		TopProd    []TopProduct     `json:"top_products"`
-		LowStock   []LowStockItem   `json:"low_stock"`
-		Overdue    []OverdueInvoice `json:"overdue"`
-		Activities []crm.Activity   `json:"upcoming_activities"`
-	}
-	cur, err := Sales(ctx, h.DB, p.TenantID, mStart, mEnd)
+	cur, err := Sales(ctx, h.DB, tenantID, mStart, mEnd)
 	if err != nil {
-		h.Fail(w, r, err)
-		return
+		return out, err
 	}
-	prev, err := Sales(ctx, h.DB, p.TenantID, pStart, pEnd)
+	prev, err := Sales(ctx, h.DB, tenantID, pStart, pEnd)
 	if err != nil {
-		h.Fail(w, r, err)
-		return
+		return out, err
 	}
 	out.KPIs.SalesMonth, out.KPIs.InvoicesMonth, out.KPIs.SalesPrevMonth = cur.Total, cur.Invoices, prev.Total
 
@@ -268,37 +288,32 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 		COALESCE(sum(total-paid_total) FILTER (WHERE status IN ('issued','partial')),0)::float8,
 		COALESCE(sum(total-paid_total) FILTER (WHERE status IN ('issued','partial') AND due_date < current_date),0)::float8,
 		count(*) FILTER (WHERE status IN ('issued','partial') AND due_date < current_date)
-		FROM documents WHERE tenant_id=$1 AND kind='invoice'`, p.TenantID).
+		FROM documents WHERE tenant_id=$1 AND kind='invoice' AND status IN ('issued','partial')`, tenantID).
 		Scan(&out.KPIs.Receivable, &out.KPIs.OverdueAmount, &out.KPIs.OverdueCount)
 	if err != nil {
-		h.Fail(w, r, err)
-		return
+		return out, err
 	}
 	var won, lost int
 	err = h.DB.QueryRow(ctx, `SELECT
 		COALESCE(sum(d.value) FILTER (WHERE s.is_won AND d.closed_at >= $2::date),0)::float8,
 		count(*) FILTER (WHERE s.is_won AND d.closed_at >= now() - interval '90 days'),
 		count(*) FILTER (WHERE s.is_lost AND d.closed_at >= now() - interval '90 days')
-		FROM deals d JOIN pipeline_stages s ON s.id=d.stage_id WHERE d.tenant_id=$1`, p.TenantID, mStart.Format("2006-01-02")).
+		FROM deals d JOIN pipeline_stages s ON s.id=d.stage_id WHERE d.tenant_id=$1`, tenantID, mStart.Format("2006-01-02")).
 		Scan(&out.KPIs.WonMonth, &won, &lost)
 	if err != nil {
-		h.Fail(w, r, err)
-		return
+		return out, err
 	}
 	if won+lost > 0 {
 		out.KPIs.WinRate = httpx.Round2(float64(won) * 100 / float64(won+lost))
 	}
-	if err := h.DB.QueryRow(ctx, `SELECT count(*) FROM contacts WHERE tenant_id=$1`, p.TenantID).Scan(&out.KPIs.Customers); err != nil {
-		h.Fail(w, r, err)
-		return
+	if err := h.DB.QueryRow(ctx, `SELECT count(*) FROM contacts WHERE tenant_id=$1`, tenantID).Scan(&out.KPIs.Customers); err != nil {
+		return out, err
 	}
-	if out.ByMonth, err = SalesByMonth(ctx, h.DB, p.TenantID, 6); err != nil {
-		h.Fail(w, r, err)
-		return
+	if out.ByMonth, err = SalesByMonth(ctx, h.DB, tenantID, 6); err != nil {
+		return out, err
 	}
-	if out.Pipeline, err = Pipeline(ctx, h.DB, p.TenantID); err != nil {
-		h.Fail(w, r, err)
-		return
+	if out.Pipeline, err = Pipeline(ctx, h.DB, tenantID); err != nil {
+		return out, err
 	}
 	for _, st := range out.Pipeline {
 		if !st.IsWon && !st.IsLost {
@@ -307,26 +322,21 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out.KPIs.Weighted = httpx.Round2(out.KPIs.Weighted)
-	if out.TopProd, err = TopProducts(ctx, h.DB, p.TenantID, now.AddDate(0, 0, -90), now, 5); err != nil {
-		h.Fail(w, r, err)
-		return
+	if out.TopProd, err = TopProducts(ctx, h.DB, tenantID, now.AddDate(0, 0, -90), now, 5); err != nil {
+		return out, err
 	}
-	if out.LowStock, err = LowStock(ctx, h.DB, p.TenantID, 8); err != nil {
-		h.Fail(w, r, err)
-		return
+	if out.LowStock, err = LowStock(ctx, h.DB, tenantID, 8); err != nil {
+		return out, err
 	}
-	if out.Overdue, err = OverdueInvoices(ctx, h.DB, p.TenantID, 8); err != nil {
-		h.Fail(w, r, err)
-		return
+	if out.Overdue, err = OverdueInvoices(ctx, h.DB, tenantID, 8); err != nil {
+		return out, err
 	}
-	rows, err := h.DB.Query(ctx, crm.ActivitySelect+`WHERE a.tenant_id=$1 AND NOT a.done ORDER BY a.due_at NULLS LAST LIMIT 6`, p.TenantID)
+	rows, err := h.DB.Query(ctx, crm.ActivitySelect+`WHERE a.tenant_id=$1 AND NOT a.done ORDER BY a.due_at NULLS LAST LIMIT 6`, tenantID)
 	if err != nil {
-		h.Fail(w, r, err)
-		return
+		return out, err
 	}
 	if out.Activities, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (crm.Activity, error) { return crm.ScanActivity(row) }); err != nil {
-		h.Fail(w, r, err)
-		return
+		return out, err
 	}
-	httpx.JSON(w, http.StatusOK, out)
+	return out, nil
 }

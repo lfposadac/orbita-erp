@@ -37,20 +37,35 @@ Las pruebas de integración (`backend/internal/server/server_test.go`) levantan 
 | `TestConcurrentOrdersNeverOversell` | 10 pedidos simultáneos sobre 5 unidades: exactamente 5 pasan |
 | `TestRolesAndDeactivation` | Permisos por rol y que desactivar a un usuario invalide su token al instante |
 | `TestAssistantUsesTenantScopedTools` | Con un proveedor de IA falso: herramientas limitadas al tenant y descarte de mensajes `system` del cliente |
-| `auth_test.go` | JWT expirado, otra clave, `alg: none`, rol inválido, sin expiración |
+| `TestRefreshRotatesAndDetectsReuse` | El refresh token rota en cada uso; reutilizar uno viejo revoca la sesión entera |
+| `TestLogoutRevokesAccessAndRefresh` | Cerrar sesión invalida en el servidor el access y el refresh token |
+| `TestRefreshDeniedForDeactivatedUserAndOtherTenantIsolation` | Un usuario desactivado no renueva; los tokens no cruzan empresas |
+| `TestDashboardCacheIsPerTenantAndInvalidatedOnWrite` | La caché del tablero se invalida al escribir y nunca sirve datos de otra empresa |
+| `TestAssistantLimitsQuestionsPerUser` | Límite de preguntas por persona al asistente |
+| `TestLoginRateLimitCannotBeBypassedWithSpoofedHeaders` y relacionadas | IP real tras proxy y límite de fallos por cuenta |
+| `TestErrorsFollowAcceptLanguage` | Errores en español o inglés según `Accept-Language` |
+| `auth_test.go` | JWT expirado, otra clave, `alg: none`, rol inválido, sin expiración, sin sesión |
+| `session_test.go` | Rotación, reutilización, vencimiento por inactividad y absoluto, sin base de datos (con un `Store` en memoria) |
+| `cache_test.go` | Coalescencia de 100 llamadas, vencimiento, invalidación, tamaño acotado |
+| `i18n_test.go` | Negociación de idioma y que **cada** mensaje de error del código tenga traducción (recorre el código con `go/ast`) |
 
 Para ver los logs del servidor durante las pruebas: `TEST_VERBOSE_LOG=1 make test`.
 
 ## Calidad
 
 ```bash
-make lint       # gofmt, go vet, eslint, tsc
+make lint       # gofmt, go vet, eslint, tsc y verificación de traducciones (web y app)
 make security   # gosec, govulncheck, npm audit
+./loadtest/run.sh   # prueba de carga (ver docs/scaling.md)
 ```
 
 CI (`.github/workflows/ci.yml`) corre todo esto en cada push y pull request, más la construcción de las imágenes Docker.
 
 ## Convenciones
+
+**Idiomas**
+- Todo texto visible va con `t('Texto en español')` y su traducción en `src/i18n/en.ts`. `npm run lint` falla si falta alguna.
+- Todo mensaje de error de la API va con `httpx.Error`/`Errf` en español y su traducción en `backend/internal/platform/httpx/i18n.go`. `go test ./internal/platform/httpx` falla si falta alguna.
 
 **Go**
 - Errores de dominio con `httpx.Errf(status, "mensaje para el usuario")`; cualquier otro error se registra y llega al cliente como `500 error interno`.

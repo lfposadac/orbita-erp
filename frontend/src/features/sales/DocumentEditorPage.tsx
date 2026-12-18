@@ -126,7 +126,7 @@ function Editor({ doc }: { doc?: SalesDocument }) {
         <section className="panel panel-body form-grid">
           {!doc && (
             <div className="field full">
-              <span>{t('Documento')}</span>
+              <span>{t('Tipo de documento')}</span>
               <div>
               <Segmented
                 label={t('Tipo de documento')}

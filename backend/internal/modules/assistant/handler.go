@@ -183,6 +183,17 @@ func (h *Handler) aiChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := httpx.Principal(r)
+	if !h.perUser.Allow(p.UserID) {
+		httpx.Error(w, http.StatusTooManyRequests, "hiciste muchas preguntas seguidas; espera unos minutos")
+		return
+	}
+	select {
+	case h.slots <- struct{}{}:
+		defer func() { <-h.slots }()
+	default:
+		httpx.Error(w, http.StatusServiceUnavailable, "el asistente está atendiendo muchas preguntas; intenta de nuevo en un momento")
+		return
+	}
 	var req struct {
 		Messages []struct {
 			Role    string `json:"role"`

@@ -62,13 +62,14 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	idn := identity.New(base, s.tokens, s.sessions, s.cfg.AllowSignup)
+	rep := reports.New(base)
 	modules := []Module{
 		idn,
 		crm.New(base),
 		inventory.New(base),
 		sales.New(base),
-		reports.New(base),
-		assistant.New(base, model),
+		rep,
+		assistant.New(base, model, s.cfg.AIMaxConcurrent),
 	}
 
 	r := chi.NewRouter()
@@ -89,7 +90,7 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	r.Group(func(r chi.Router) {
-		r.Use(authenticate(s.tokens, s.sessions, s.db), writeGuard)
+		r.Use(authenticate(s.tokens, s.sessions, s.db), writeGuard, invalidateOnWrite(rep.InvalidateDashboard))
 		for _, m := range modules {
 			m.Routes(r)
 		}
@@ -139,6 +140,23 @@ func authHandler(tokens *auth.Tokens, sessions SessionChecker, db *pgxpool.Pool,
 		p.Role = auth.Role(role)
 		next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
 	})
+}
+
+// invalidateOnWrite descarta el tablero en caché de la empresa después de
+// cualquier escritura (crear, editar, convertir, pagar…): quien registra una
+// factura y vuelve al inicio la ve reflejada, sin esperar a que venza la caché.
+func invalidateOnWrite(invalidate func(tenantID string)) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r)
+			if r.Method == http.MethodGet || r.Method == http.MethodHead || r.URL.Path == "/api/ai/chat" {
+				return
+			}
+			if p, ok := auth.From(r.Context()); ok {
+				invalidate(p.TenantID)
+			}
+		})
+	}
 }
 
 // writeGuard impide que el rol viewer modifique datos. El chat de IA es de solo lectura.

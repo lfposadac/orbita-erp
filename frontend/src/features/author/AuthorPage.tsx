@@ -10,7 +10,7 @@ const highlights = () => [
   [t('Backend'), t('Go con arquitectura de monolito modular, PostgreSQL y migraciones embebidas.')],
   [t('Multiempresa'), t('Aislamiento por tenant y pruebas que intentan cruzar datos entre empresas.')],
   [t('Concurrencia'), t('Inventario sin sobreventa: bloqueos de fila, probado con pedidos simultáneos.')],
-  [t('Seguridad'), t('Rate limiting resistente a IP falsificadas, bloqueo por cuenta, CSP, sesión con expiración e inactividad.')],
+  [t('Seguridad'), t('Access y refresh tokens con rotación, rate limiting resistente a IP falsificadas, bloqueo por cuenta y CSP.')],
   [t('IA'), t('Asistente agnóstico de proveedor (Ollama, OpenAI, Groq) con herramientas de solo lectura.')],
   [t('Frontend'), t('React 19 + TypeScript en web y React Native con Expo en móvil.')],
   [t('Calidad'), t('CI con pruebas de integración, gosec, govulncheck, Docker distroless y ADRs.')],

@@ -95,7 +95,7 @@ export function ContactForm(props: { open: boolean; onClose: () => void; contact
         <Field label={t('Teléfono')}>
           <input className="input" value={d.phone} onChange={set('phone')} />
         </Field>
-        <Field label={d.kind === 'company' ? t('NIT') : t('Documento')}>
+        <Field label={d.kind === 'company' ? t('NIT') : t('Documento de identidad')}>
           <input className="input" value={d.tax_id} onChange={set('tax_id')} />
         </Field>
         <Field label={t('Ciudad')}>
