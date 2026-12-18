@@ -1,0 +1,124 @@
+# Referencia de la API
+
+Base: `/api`. Todas las respuestas son JSON. Los errores tienen la forma `{"error": "mensaje para el usuario"}` y nunca incluyen detalles internos.
+
+## Autenticación
+
+Las rutas protegidas requieren `Authorization: Bearer <token>`. El token se obtiene con registro o inicio de sesión y dura `TOKEN_TTL` (12 h por defecto).
+
+| Método | Ruta | Descripción |
+| --- | --- | --- |
+| `POST` | `/auth/signup` | Crea empresa + usuario dueño + etapas por defecto. Desactivable con `ALLOW_SIGNUP=false`. |
+| `POST` | `/auth/login` | Devuelve `{token, user}`. |
+| `GET` | `/me` | Usuario actual y datos de la empresa (moneda, IVA). |
+
+Las dos primeras tienen límite de 10 intentos cada 5 minutos por IP.
+
+```bash
+curl -s localhost:8080/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"demo@orbita.dev","password":"demo-orbita-2026"}'
+# {"token":"eyJ...","user":{"id":"…","name":"Valentina Ríos","role":"owner","company":"Andina Tech Supply","currency":"COP","tax_rate":19,…}}
+```
+
+## Roles
+
+| Rol | Leer | Crear y editar | Usuarios, ajustes, auditoría |
+| --- | :-: | :-: | :-: |
+| `owner` | ✓ | ✓ | ✓ |
+| `admin` | ✓ | ✓ | ✓ |
+| `sales` | ✓ | ✓ | |
+| `viewer` | ✓ | | |
+
+Un `viewer` recibe `403` en cualquier método distinto de `GET` (excepto el chat del asistente, que es de solo lectura).
+
+## Códigos de estado
+
+| Código | Significado |
+| --- | --- |
+| `400` | Datos inválidos, o un ID referenciado no existe en tu empresa |
+| `401` | Sin token, token inválido o expirado, o usuario desactivado |
+| `403` | Tu rol no permite la acción |
+| `404` | No existe (o pertenece a otra empresa: no se distingue a propósito) |
+| `409` | Conflicto de negocio: transición no permitida, stock insuficiente, duplicado |
+| `429` | Demasiados intentos de inicio de sesión |
+| `502` | El proveedor de IA falló |
+| `503` | Asistente no configurado, o base de datos no disponible |
+
+## Paginación y búsqueda
+
+Las listas aceptan `limit` (1–200, por defecto 50) y `offset`. Varias aceptan `q` para búsqueda parcial sin distinguir mayúsculas.
+
+## Empresa y usuarios
+
+| Método | Ruta | Rol | Cuerpo / parámetros |
+| --- | --- | --- | --- |
+| `PUT` | `/settings` | owner, admin | `{company, currency, tax_rate}` |
+| `GET` | `/users` | todos | |
+| `POST` | `/users` | owner, admin | `{name, email, password, role}` (`role` ≠ owner) |
+| `PATCH` | `/users/{id}` | owner, admin | `{role?, active?}`. No aplica al dueño ni a uno mismo. |
+| `GET` | `/audit` | owner, admin | `limit`, `offset` |
+
+## CRM
+
+| Método | Ruta | Notas |
+| --- | --- | --- |
+| `GET` | `/contacts` | `q`, `kind=company\|person` |
+| `POST` | `/contacts` | `{kind, name, email, phone, tax_id, company_id, city, address, source, tags[], notes, owner_id}` |
+| `GET` / `PUT` / `DELETE` | `/contacts/{id}` | No se puede borrar un contacto con documentos de venta (`409`) |
+| `GET` | `/stages` | Etapas del pipeline con probabilidad |
+| `GET` | `/deals` | `contact_id` opcional |
+| `POST` / `PUT` | `/deals`, `/deals/{id}` | `{title, value, stage_id, contact_id, owner_id, expected_close}` |
+| `PATCH` | `/deals/{id}/stage` | `{stage_id}`; marca `closed_at` al entrar a ganado/perdido |
+| `DELETE` | `/deals/{id}` | |
+| `GET` | `/activities` | `contact_id`, `deal_id`, `status=open\|done` |
+| `POST` | `/activities` | `{kind: call\|meeting\|task\|note\|email, subject, body, due_at, contact_id, deal_id}` |
+| `PATCH` | `/activities/{id}` | `{done}` |
+| `DELETE` | `/activities/{id}` | |
+
+## Inventario
+
+| Método | Ruta | Notas |
+| --- | --- | --- |
+| `GET` | `/products` | `q`, `low=1` para solo los que están en o bajo el mínimo |
+| `POST` | `/products` | `{sku, name, unit_price, cost, tax_rate, track_stock, min_stock, initial_stock, active}` |
+| `PUT` | `/products/{id}` | Igual que crear, pero **no** cambia el stock |
+| `POST` | `/products/{id}/adjust` | `{qty, reason}`; `qty` negativo para salidas. `409` si el stock quedaría negativo. |
+| `GET` | `/products/{id}/movements` | Kardex: últimos 100 movimientos |
+
+## Ventas
+
+| Método | Ruta | Notas |
+| --- | --- | --- |
+| `GET` | `/documents` | `kind=quote\|order\|invoice`, `status` (o `overdue`), `q`, `contact_id` |
+| `POST` | `/documents` | Crea cotización (`kind: quote`) o pedido directo (`kind: order`, descuenta stock) |
+| `GET` | `/documents/{id}` | Incluye `lines`, `payments` y `related` (documentos de origen y derivados) |
+| `PUT` | `/documents/{id}` | Reemplaza cliente, fechas, notas y líneas. Solo cotizaciones en borrador o enviadas. |
+| `POST` | `/documents/{id}/status` | `{status}`. Cotización: `sent`, `accepted`, `rejected`, `draft`. Pedido: `delivered`. |
+| `POST` | `/documents/{id}/convert` | Cotización → pedido (descuenta stock) o pedido → factura. `{due_days}` opcional (30). |
+| `POST` | `/documents/{id}/cancel` | Anula pedido (devuelve stock) o factura sin pagos (el pedido vuelve a facturable) |
+| `POST` | `/documents/{id}/payments` | `{amount, method: transfer\|cash\|card\|other, reference, paid_at}`. No puede superar el saldo. |
+
+Las líneas aceptan `product_id` (completa descripción, precio e IVA desde el producto si no se envían) o una línea libre con `description` y `unit_price`:
+
+```bash
+curl -s localhost:8080/api/documents -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
+  "kind": "quote",
+  "contact_id": "6b0c…",
+  "lines": [
+    {"product_id": "a1f3…", "qty": 4, "discount_pct": 10},
+    {"description": "Configuración en sitio", "qty": 1, "unit_price": 250000}
+  ]
+}'
+```
+
+Los totales (`subtotal`, `tax_total`, `total`) los calcula PostgreSQL; el cliente nunca los envía.
+
+## Reportes y asistente
+
+| Método | Ruta | Notas |
+| --- | --- | --- |
+| `GET` | `/dashboard` | KPIs, ventas de 6 meses, pipeline por etapa, top productos, stock bajo, vencidas, próximas actividades |
+| `GET` | `/ai/status` | `{enabled, model}` |
+| `POST` | `/ai/chat` | `{messages: [{role: user\|assistant, content}]}` (máx. 20). Devuelve `{answer, steps}`. Los mensajes con otros roles se descartan. |
+| `GET` | `/health` | Público. `200` si la base de datos responde. |

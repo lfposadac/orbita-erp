@@ -1,0 +1,87 @@
+# Desarrollo
+
+## Requisitos
+
+- Go 1.26+
+- Node 22+
+- Docker (para PostgreSQL), o un PostgreSQL 16 local
+
+## Entorno local
+
+```bash
+make db      # PostgreSQL 16 en Docker, con bases orbita y orbita_test
+make seed    # empresa demo: demo@orbita.dev / demo-orbita-2026
+make api     # API en http://localhost:8080
+make web     # frontend en http://localhost:5173 (Vite redirige /api a :8080)
+```
+
+`make help` lista todos los atajos.
+
+## Pruebas
+
+```bash
+make test        # todo, con detector de carreras, contra PostgreSQL real
+make test-unit   # sin base de datos (las de integración se omiten solas)
+```
+
+Las pruebas de integración (`backend/internal/server/server_test.go`) levantan el router completo en memoria y usan una base real. No usan mocks de base de datos a propósito: lo que más importa probar (aislamiento entre empresas, bloqueos, restricciones, cálculos en `numeric`) vive en PostgreSQL.
+
+| Prueba | Qué protege |
+| --- | --- |
+| `TestSignupLoginAndMe` | Registro, validación de clave, correo duplicado sin distinguir mayúsculas, sesión |
+| `TestTenantIsolation` | Que una empresa no pueda leer, editar, borrar ni referenciar datos de otra |
+| `TestSalesFlowStockAndPayments` | Totales con descuento e IVA, numeración, conversiones, stock, pagos parciales, sobrepago, anulaciones |
+| `TestConcurrentOrdersNeverOversell` | 10 pedidos simultáneos sobre 5 unidades: exactamente 5 pasan |
+| `TestRolesAndDeactivation` | Permisos por rol y que desactivar a un usuario invalide su token al instante |
+| `TestAssistantUsesTenantScopedTools` | Con un proveedor de IA falso: herramientas limitadas al tenant y descarte de mensajes `system` del cliente |
+| `auth_test.go` | JWT expirado, otra clave, `alg: none`, rol inválido, sin expiración |
+
+Para ver los logs del servidor durante las pruebas: `TEST_VERBOSE_LOG=1 make test`.
+
+## Calidad
+
+```bash
+make lint       # gofmt, go vet, eslint, tsc
+make security   # gosec, govulncheck, npm audit
+```
+
+CI (`.github/workflows/ci.yml`) corre todo esto en cada push y pull request, más la construcción de las imágenes Docker.
+
+## Convenciones
+
+**Go**
+- Errores de dominio con `httpx.Errf(status, "mensaje para el usuario")`; cualquier otro error se registra y llega al cliente como `500 error interno`.
+- Toda consulta lleva `tenant_id`. Todo ID que llega del cliente y se guarda como referencia pasa por `httpx.EnsureOwned`.
+- Operaciones que tocan varias tablas o dependen de un estado: `pgx.BeginFunc` y `SELECT … FOR UPDATE` sobre la fila que decide.
+- Consultas reutilizables (reportes) como funciones puras que reciben `httpx.Querier`, para usarlas con el pool o dentro de una transacción.
+- Cambios de esquema: un archivo nuevo en `migrations/`, nunca editar uno aplicado.
+- Mensajes al usuario en español; código e identificadores en inglés.
+
+**Frontend**
+- Una carpeta por dominio en `src/features`. Componentes compartidos en `src/components`.
+- Datos remotos solo con TanStack Query; después de una mutación se invalidan las claves afectadas (por ejemplo, un pedido invalida `documents`, `products` y `dashboard`).
+- Sin librerías de UI: los estilos viven en `styles.css` con variables. Accesibilidad básica obligatoria: etiquetas en campos, foco visible, `aria-*` en controles personalizados.
+- Textos en tono directo, en segunda persona y con mayúscula solo al inicio.
+
+## Agregar un módulo
+
+1. Crea `backend/internal/modules/<nombre>/` con `module.go` (`Handler`, `New`, `Routes`) y `handler.go`.
+2. Si necesita tablas, agrega `migrations/00N_<nombre>.sql` con `tenant_id` e índices por tenant.
+3. Regístralo en la lista `modules` de `internal/server/server.go`.
+4. Agrega pruebas de integración, incluida una de aislamiento entre empresas.
+5. Frontend: tipos en `lib/types.ts`, pantalla en `features/<nombre>/`, ruta perezosa en `main.tsx` y enlace en `components/Layout.tsx`.
+6. Documenta los endpoints en `docs/api.md`.
+
+La skill `orbita-new-module` guía a un agente de IA por estos pasos.
+
+## Datos demo
+
+`cmd/seed` crea "Andina Tech Supply": 4 usuarios, 20 productos, 27 contactos, 16 negocios, 6 meses de cotizaciones, pedidos, facturas y pagos, y actividades. Usa la propia API en memoria, así que los datos respetan las mismas reglas que la aplicación. Es determinista: siempre genera lo mismo.
+
+| Usuario | Rol |
+| --- | --- |
+| demo@orbita.dev | Dueño |
+| santiago@orbita.dev, camila@orbita.dev | Ventas |
+| andres@orbita.dev | Solo lectura |
+
+Todos con la clave `demo-orbita-2026`.

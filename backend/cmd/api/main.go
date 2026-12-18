@@ -1,0 +1,99 @@
+// Comando api arranca el servidor HTTP de Órbita.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"orbita/internal/platform/config"
+	"orbita/internal/platform/database"
+	"orbita/internal/server"
+)
+
+func main() {
+	// -healthcheck permite que Docker verifique el contenedor sin shell ni curl (imagen distroless).
+	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" {
+		os.Exit(healthcheck())
+	}
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	if err := run(log); err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := database.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := database.Migrate(ctx, pool); err != nil {
+		return err
+	}
+
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           server.New(cfg, pool, log).Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      cfg.AITimeout + 15*time.Second, // el chat de IA puede tardar
+		IdleTimeout:       120 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Info("api escuchando", "addr", cfg.Addr, "ai", cfg.AIEnabled(), "model", cfg.AIModel)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+	}
+	log.Info("apagando…")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutdownCtx)
+}
+
+// healthcheck consulta /api/health siempre en 127.0.0.1; de ADDR solo toma el puerto
+// y lo valida como número, así el destino nunca lo controla una variable externa.
+func healthcheck() int {
+	port := 8080
+	if _, p, err := net.SplitHostPort(os.Getenv("ADDR")); err == nil {
+		if n, err := strconv.Atoi(p); err == nil && n > 0 && n < 65536 {
+			port = n
+		}
+	}
+	c := http.Client{Timeout: 3 * time.Second}
+	res, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/api/health", port)) // #nosec G704 -- host fijo en loopback y puerto validado como entero
+	if err != nil {
+		return 1
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
+}
