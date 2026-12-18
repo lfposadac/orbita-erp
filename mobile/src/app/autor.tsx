@@ -6,8 +6,6 @@ import { Button, Card, Screen, s } from '@/components/ui'
 
 const links = [
   { label: 'Correo', value: author.email, url: `mailto:${author.email}?subject=${encodeURIComponent('Contacto desde Órbita')}` },
-  { label: 'WhatsApp', value: author.phone, url: `https://wa.me/${author.phoneE164}` },
-  { label: 'Teléfono', value: author.phone, url: `tel:+${author.phoneE164}` },
   { label: 'LinkedIn', value: 'luis-fernando-posada-cano', url: author.linkedin },
   { label: 'GitHub', value: 'lfposadac', url: author.github },
 ]
