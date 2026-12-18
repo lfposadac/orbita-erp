@@ -65,7 +65,7 @@ export default function DocumentDetailPage() {
             )}
             {d.kind === 'quote' && (d.status === 'draft' || d.status === 'sent') && (
               <button className="btn danger" disabled={busy} onClick={() => run('status', t('Cotización rechazada'), { status: 'rejected' })}>
-                {t('Rechazada')}
+                {t('Marcar rechazada')}
               </button>
             )}
             {d.kind === 'quote' && ['draft', 'sent', 'accepted'].includes(d.status) && (
@@ -81,7 +81,7 @@ export default function DocumentDetailPage() {
             {d.kind === 'order' && ['confirmed', 'delivered'].includes(d.status) && (
               <>
                 <button className="btn danger" disabled={busy} onClick={() => confirm(t('¿Anular el pedido? El inventario se devuelve.')) && run('cancel', t('Pedido anulado'))}>
-                  {t('Anular')}
+                  {t('Anular pedido')}
                 </button>
                 <button className="btn primary" disabled={busy} onClick={() => run('convert', t('Factura emitida'), { due_days: 30 })}>
                   {t('Facturar')}
@@ -90,7 +90,7 @@ export default function DocumentDetailPage() {
             )}
             {d.kind === 'invoice' && d.status === 'issued' && (
               <button className="btn danger" disabled={busy} onClick={() => confirm(t('¿Anular la factura? El pedido vuelve a quedar por facturar.')) && run('cancel', t('Factura anulada'))}>
-                {t('Anular')}
+                {t('Anular factura')}
               </button>
             )}
             {d.kind === 'invoice' && ['issued', 'partial'].includes(d.status) && (

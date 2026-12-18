@@ -505,3 +505,47 @@ func TestRefreshDeniedForDeactivatedUserAndOtherTenantIsolation(t *testing.T) {
 		t.Fatal("dos empresas no pueden compartir tenant")
 	}
 }
+
+// El tablero se sirve desde una caché por empresa: debe reflejar las
+// escrituras al instante y nunca servir los datos de una empresa a otra.
+func TestDashboardCacheIsPerTenantAndInvalidatedOnWrite(t *testing.T) {
+	e := setup(t)
+	a, b := e.newTenant(), e.newTenant()
+	receivable := func(tok string) float64 {
+		return e.expect(e.do("GET", "/api/dashboard", tok, nil), 200).obj()["kpis"].(map[string]any)["receivable"].(float64)
+	}
+	if receivable(a) != 0 || receivable(b) != 0 {
+		t.Fatal("empresas nuevas deben empezar sin cartera")
+	}
+
+	cust := e.contact(a, "Cliente A")
+	prod := e.product(a, "SKU-A", 1000, 10)
+	order := e.expect(e.do("POST", "/api/documents", a, map[string]any{"kind": "order", "contact_id": cust,
+		"lines": []map[string]any{{"product_id": prod, "qty": 1, "tax_rate": 0}}}), 201).obj()
+	e.expect(e.do("POST", "/api/documents/"+order["id"].(string)+"/convert", a, map[string]any{"due_days": 30}), 201)
+
+	if got := receivable(a); got != 1000 {
+		t.Fatalf("tras facturar, el tablero de A debe mostrar 1000 por cobrar al instante, mostró %v", got)
+	}
+	if got := receivable(b); got != 0 {
+		t.Fatalf("la caché filtró datos de A hacia B: %v", got)
+	}
+}
+
+func TestAssistantLimitsQuestionsPerUser(t *testing.T) {
+	var seen []string
+	llm := fakeLLM(t, &seen)
+	defer llm.Close()
+	e := setup(t, func(c *config.Config) { c.AIBaseURL, c.AIModel = llm.URL, "fake-model" })
+	tok := e.newTenant()
+	ask := func() resp {
+		return e.do("POST", "/api/ai/chat", tok, map[string]any{"messages": []map[string]string{{"role": "user", "content": "¿Quiénes son mis clientes?"}}})
+	}
+	for i := 0; i < 30; i++ {
+		e.expect(ask(), 200)
+	}
+	e.expect(ask(), 429)
+	// Otro usuario (otra empresa) no se ve afectado.
+	other := e.newTenant()
+	e.expect(e.do("POST", "/api/ai/chat", other, map[string]any{"messages": []map[string]string{{"role": "user", "content": "hola"}}}), 200)
+}

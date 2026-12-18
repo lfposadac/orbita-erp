@@ -6,6 +6,7 @@ package assistant
 
 import (
 	"context"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -16,9 +17,26 @@ import (
 type Handler struct {
 	httpx.Base
 	ai *llm.Client
+	// perUser limita preguntas por persona: el modelo cuesta dinero y tiempo.
+	perUser *httpx.RateLimiter
+	// slots acota las llamadas simultáneas al proveedor de IA. Más allá, se
+	// responde «ocupado» en lugar de encolar peticiones de hasta 90 s que
+	// agotarían conexiones y la cuota del proveedor.
+	slots chan struct{}
 }
 
-func New(base httpx.Base, ai *llm.Client) *Handler { return &Handler{Base: base, ai: ai} }
+// Límites por defecto; AI_MAX_CONCURRENT ajusta los cupos simultáneos.
+const (
+	questionsPerUser = 30
+	questionsWindow  = 10 * time.Minute
+)
+
+func New(base httpx.Base, ai *llm.Client, maxConcurrent int) *Handler {
+	if maxConcurrent < 1 {
+		maxConcurrent = 1
+	}
+	return &Handler{Base: base, ai: ai, perUser: httpx.NewRateLimiter(questionsPerUser, questionsWindow), slots: make(chan struct{}, maxConcurrent)}
+}
 
 func (h *Handler) Routes(r chi.Router) {
 	r.Get("/api/ai/status", h.aiStatus)

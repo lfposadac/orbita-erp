@@ -7,7 +7,8 @@ Lo que existe hoy es un núcleo comercial completo. Lo siguiente está ordenado 
 - **Facturación electrónica DIAN** a través de un proveedor tecnológico autorizado (integración por API, CUFE y representación gráfica). Es requisito legal para vender en Colombia y el principal diferenciador comercial.
 - **Compras y proveedores:** órdenes de compra que al recibirse suman stock y registran costo.
 - **Envío de cotizaciones y facturas por correo** con PDF adjunto y enlace público firmado para aceptar la cotización.
-- **Seguridad de sesión:** cookie `HttpOnly`, refresh tokens con revocación, MFA para administradores ([security.md](security.md#limitaciones-conocidas-y-hoja-de-ruta)).
+- **Seguridad de sesión:** ya hay access token corto y refresh token rotativo con revocación ([ADR 0008](adr/0008-access-y-refresh-tokens.md)). Falta: refresh token en cookie `HttpOnly` cuando web y API compartan dominio, y MFA para administradores.
+- **Escalar más allá de 500 personas:** límites compartidos en Redis y réplica de lectura para reportes ([scaling.md](scaling.md#pendientes-para-escalar-más)).
 
 ## Después
 

@@ -138,6 +138,7 @@ Modelo de amenazas (STRIDE), controles y limitaciones conocidas: [docs/security.
 | [Asistente de IA](docs/ai-assistant.md) | Cómo funciona, proveedores, cómo agregar herramientas |
 | [Seguridad](docs/security.md) | STRIDE, controles, limitaciones y hoja de ruta |
 | [Despliegue](docs/deployment.md) | Docker, Render + GitHub Pages, variables de entorno, TLS, respaldos |
+| [Escalabilidad](docs/scaling.md) | Prueba de carga medida y arquitectura para 10, 50, 100, 500 y 1.000 personas |
 | [Desarrollo](docs/development.md) | Entorno local, pruebas, convenciones, cómo agregar un módulo |
 | [Decisiones (ADR)](docs/adr/) | Por qué se eligió cada pieza importante |
 | [Skills para agentes](docs/skills.md) | Skills de IA instaladas en el repo y cómo usarlas |

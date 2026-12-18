@@ -84,7 +84,7 @@ export default function ProductsPage() {
                   <td className="right nowrap">
                     {p.track_stock && (
                       <button className="btn ghost small" onClick={() => setDialog({ type: 'kardex', product: p })}>
-                        {t('Movimientos')}
+                        {t('Historial')}
                       </button>
                     )}
                     {can.write && p.track_stock && (

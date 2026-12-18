@@ -4,25 +4,27 @@ package config
 import (
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
 
 type Config struct {
-	Addr        string
-	DatabaseURL string
-	JWTSecret   []byte
-	AccessTTL   time.Duration // vida del access token (JWT)
-	RefreshTTL  time.Duration // un refresh token caduca si no se usa en este tiempo
-	SessionMax  time.Duration // vida máxima de una sesión aunque se renueve
-	CORSOrigins []string
-	AllowSignup bool
-	TrustProxy  bool   // confiar en X-Forwarded-For (solo detrás de un proxy propio: nginx, Render)
-	DemoMode    bool   // recrea la empresa demo en cada arranque (demos públicas)
-	AIBaseURL   string // cualquier endpoint compatible con OpenAI: Ollama, OpenAI, Groq, OpenRouter, DeepSeek, vLLM, LM Studio…
-	AIAPIKey    string
-	AIModel     string
-	AITimeout   time.Duration
+	Addr            string
+	DatabaseURL     string
+	JWTSecret       []byte
+	AccessTTL       time.Duration // vida del access token (JWT)
+	RefreshTTL      time.Duration // un refresh token caduca si no se usa en este tiempo
+	SessionMax      time.Duration // vida máxima de una sesión aunque se renueve
+	CORSOrigins     []string
+	AllowSignup     bool
+	TrustProxy      bool   // confiar en X-Forwarded-For (solo detrás de un proxy propio: nginx, Render)
+	DemoMode        bool   // recrea la empresa demo en cada arranque (demos públicas)
+	AIBaseURL       string // cualquier endpoint compatible con OpenAI: Ollama, OpenAI, Groq, OpenRouter, DeepSeek, vLLM, LM Studio…
+	AIAPIKey        string
+	AIModel         string
+	AITimeout       time.Duration
+	AIMaxConcurrent int // llamadas simultáneas al proveedor de IA por réplica
 }
 
 func env(key, def string) string {
@@ -51,6 +53,10 @@ func Load() (Config, error) {
 		AIAPIKey:    os.Getenv("AI_API_KEY"),
 		AIModel:     env("AI_MODEL", ""),
 		AITimeout:   90 * time.Second,
+	}
+	c.AIMaxConcurrent = 8
+	if n, err := strconv.Atoi(env("AI_MAX_CONCURRENT", "8")); err == nil && n > 0 {
+		c.AIMaxConcurrent = n
 	}
 	c.AccessTTL = duration("ACCESS_TOKEN_TTL", 15*time.Minute)
 	c.RefreshTTL = duration("REFRESH_TOKEN_TTL", 24*time.Hour)

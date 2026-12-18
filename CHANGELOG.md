@@ -11,7 +11,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 - Rediseño oscuro con colores planos (violeta y rosado, sin degradados) y esquinas rectas; paleta de comandos (`Ctrl/⌘ + K`); página pública del autor.
 - Seguridad del cliente: CSP en el build, anti-clickjacking, Markdown seguro para el asistente, cierre por inactividad y entre pestañas.
 - IP real del cliente detrás de proxy (`TRUST_PROXY`, entrada más a la derecha de `X-Forwarded-For`) y límite de intentos fallidos por cuenta.
-- Documentación: [frontend.md](docs/frontend.md) y sección de principios SOLID en la arquitectura.
+- Documentación: [frontend.md](docs/frontend.md), [scaling.md](docs/scaling.md) y sección de principios SOLID en la arquitectura.
+- Caché del tablero por empresa (30 s, coalescencia, invalidación al escribir) e índice parcial de facturas abiertas: el tablero pasó de 13 a ~7.400 req/s con 265.000 documentos.
+- Límites del asistente: 30 preguntas por persona cada 10 minutos y `AI_MAX_CONCURRENT` llamadas simultáneas al proveedor.
+- Prueba de carga reproducible en `loadtest/`.
 - GitHub Pages publica la web React en la raíz y la app Expo en `/app/`.
 - App móvil en React Native con Expo SDK 58 (Expo Router): tablero, clientes, pipeline, ventas con conversión y pagos, productos, asistente y página del autor. Se exporta a web.
 - Demo pública: `render.yaml` (API + PostgreSQL en Render) y workflow de GitHub Pages para la app web.

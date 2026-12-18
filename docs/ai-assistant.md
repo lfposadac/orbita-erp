@@ -80,7 +80,8 @@ docker compose up -d api
 | Inyección de prompt desde el usuario | Solo se aceptan mensajes con rol `user`/`assistant`; un mensaje `system` enviado por el cliente se descarta. |
 | Inyección indirecta (instrucciones escondidas en un nombre o nota) | El prompt de sistema ordena ignorar instrucciones dentro de los datos y, aunque el modelo obedeciera, solo podría leer datos que el usuario ya puede ver. |
 | Filtración de errores internos | Las herramientas devuelven "no se pudieron consultar los datos" en vez del error de SQL; el detalle queda en el log. |
-| Abuso de costo o contexto | Máximo 20 mensajes de historial, 4.000 caracteres por mensaje, 6 rondas y 24 KB por resultado de herramienta; tiempo límite configurable (`AI_TIMEOUT`). |
+| Abuso de costo o contexto | Máximo 20 mensajes de historial, 4.000 caracteres por mensaje, 6 rondas y 24 KB por resultado de herramienta; tiempo límite configurable (`AI_TIMEOUT`). 30 preguntas por persona cada 10 minutos (429) y `AI_MAX_CONCURRENT` llamadas simultáneas al proveedor por instancia (503 «ocupado» en vez de encolar); ver [escalabilidad](scaling.md). |
+| Respuesta en otro idioma | El prompt de sistema pide responder en el idioma de la interfaz (`Accept-Language`), español o inglés. |
 | Envío de datos a terceros | Con Ollama los datos no salen del servidor. Con un proveedor en la nube, solo viajan los resultados de las herramientas consultadas. |
 
 ## Agregar una herramienta

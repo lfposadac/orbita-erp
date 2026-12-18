@@ -3,14 +3,26 @@
 package reports
 
 import (
+	"time"
+
 	"github.com/go-chi/chi/v5"
 
+	"orbita/internal/platform/cache"
 	"orbita/internal/platform/httpx"
 )
 
-type Handler struct{ httpx.Base }
+type Handler struct {
+	httpx.Base
+	cache *cache.TTL[DashboardData]
+}
 
-func New(base httpx.Base) *Handler { return &Handler{Base: base} }
+// dashboardTTL: cuánto puede tener de atraso el tablero si nadie de la empresa
+// escribe nada (las escrituras lo invalidan al instante).
+const dashboardTTL = 30 * time.Second
+
+func New(base httpx.Base) *Handler {
+	return &Handler{Base: base, cache: cache.NewTTL[DashboardData](dashboardTTL, 10_000)}
+}
 
 func (h *Handler) Routes(r chi.Router) {
 	r.Get("/api/dashboard", h.dashboard)
