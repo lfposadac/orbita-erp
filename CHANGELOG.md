@@ -4,6 +4,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Agregado
+- App móvil en React Native con Expo SDK 58 (Expo Router): tablero, clientes, pipeline, ventas con conversión y pagos, productos, asistente y página del autor. Se exporta a web.
+- Demo pública: `render.yaml` (API + PostgreSQL en Render) y workflow de GitHub Pages para la app web.
+- `DEMO_MODE`: la API recrea la empresa demo en cada arranque. El seed pasó a `internal/demo` para reutilizarlo.
+- La API escucha en `PORT` si la plataforma lo define (Render, Railway, Heroku).
+- CI: job de la app móvil (lint, typecheck, export web) y acciones de GitHub actualizadas.
+
 ### Corregido
 - nginx enviaba sin cabeceras de seguridad las páginas del SPA (un `add_header` por location anulaba los heredados).
 - nginx respondía 502 al recrear el contenedor de la API (resolvía su IP solo al arrancar).

@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"orbita/internal/demo"
 	"orbita/internal/platform/config"
 	"orbita/internal/platform/database"
 	"orbita/internal/server"
@@ -46,6 +47,18 @@ func run(log *slog.Logger) error {
 	defer pool.Close()
 	if err := database.Migrate(ctx, pool); err != nil {
 		return err
+	}
+
+	if cfg.DemoMode {
+		// El seed se registra por la API, así que usa una copia de la config con
+		// registro habilitado y sin IA; el servidor público mantiene la suya.
+		seedCfg := cfg
+		seedCfg.AllowSignup, seedCfg.AIBaseURL = true, ""
+		start := time.Now()
+		if err := demo.Reset(ctx, pool, server.New(seedCfg, pool, log).Handler()); err != nil {
+			return fmt.Errorf("modo demo: %w", err)
+		}
+		log.Info("empresa demo recreada", "email", demo.Email, "ms", time.Since(start).Milliseconds())
 	}
 
 	srv := &http.Server{

@@ -8,14 +8,15 @@
 orbita-erp/
 ├── backend/
 │   ├── cmd/
-│   │   ├── api/            # punto de entrada del servidor HTTP
-│   │   └── seed/           # genera la empresa demo usando la propia API
+│   │   ├── api/            # punto de entrada del servidor HTTP (con DEMO_MODE recrea la demo al arrancar)
+│   │   └── seed/           # genera la empresa demo desde la línea de comandos
 │   └── internal/
 │       ├── platform/       # piezas transversales, sin lógica de negocio
 │       │   ├── auth/       # bcrypt, JWT, roles, principal en el contexto
 │       │   ├── config/     # configuración por variables de entorno
 │       │   ├── database/   # pool pgx + migraciones SQL embebidas
 │       │   └── httpx/      # JSON, errores, validación, aislamiento multi-tenant, middleware
+│       ├── demo/           # empresa demo, creada a través de la propia API en memoria
 │       ├── llm/            # cliente agnóstico para APIs compatibles con OpenAI
 │       ├── modules/        # un paquete por capacidad de negocio
 │       │   ├── identity/   # empresas, usuarios, sesiones, auditoría
@@ -25,6 +26,11 @@ orbita-erp/
 │       │   ├── reports/    # consultas analíticas y tablero
 │       │   └── assistant/  # asistente de IA con herramientas de solo lectura
 │       └── server/         # router, autenticación, autorización, montaje de módulos
+├── mobile/                 # app React Native con Expo (iOS, Android y web)
+│   └── src/
+│       ├── app/            # rutas de Expo Router: (tabs), contacto/[id], documento/[id]…
+│       ├── components/     # UI nativa, iconos SVG, gráfico de ventas
+│       └── lib/            # cliente API, sesión (SecureStore / localStorage), autor
 ├── frontend/
 │   └── src/
 │       ├── lib/            # cliente API, sesión, formato, tipos

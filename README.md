@@ -2,7 +2,15 @@
 
 Órbita reúne en una sola aplicación lo que una pyme comercial necesita para vender: clientes, pipeline, cotizaciones, pedidos, facturas, cartera e inventario. Además trae un asistente de IA que responde preguntas sobre el negocio con los datos reales de la empresa, **con el modelo que tú elijas**: local y gratuito con Ollama, o cualquier proveedor compatible con la API de OpenAI.
 
-Es multiempresa (SaaS) desde el diseño, se despliega con un solo `docker compose up` y no depende de ningún proveedor de IA para funcionar.
+Es multiempresa (SaaS) desde el diseño, se despliega con un solo `docker compose up` y no depende de ningún proveedor de IA para funcionar. Tiene cliente web (React) y app móvil (React Native con Expo).
+
+## Demo en vivo
+
+**[lfposadac.github.io/orbita-erp](https://lfposadac.github.io/orbita-erp/)**: la app Expo compilada para web, conectada a la API Go real en Render. Entra con **demo@orbita.dev** / **demo-orbita-2026** (ya vienen escritos).
+
+- El servidor es del plan gratuito: si nadie lo ha usado en los últimos 15 minutos tarda cerca de un minuto en despertar. La pantalla de inicio lo avisa.
+- Los datos se recrean cada vez que el servidor arranca, así que puedes crear, convertir y facturar sin miedo.
+- La misma app corre en el teléfono con Expo Go (`cd mobile && npx expo start`).
 
 ![Tablero principal](docs/screenshots/dashboard.png)
 
@@ -19,6 +27,14 @@ Es multiempresa (SaaS) desde el diseño, se despliega con un solo `docker compos
 
 <table>
   <tr>
+    <td width="33%"><img src="docs/screenshots/movil-login.png" alt="App móvil: inicio de sesión"></td>
+    <td width="33%"><img src="docs/screenshots/movil-tablero.png" alt="App móvil: tablero"></td>
+    <td width="33%"><img src="docs/screenshots/movil-factura.png" alt="App móvil: factura pagada"></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
     <td><img src="docs/screenshots/pipeline.png" alt="Pipeline comercial"></td>
     <td><img src="docs/screenshots/factura.png" alt="Factura con pago parcial"></td>
   </tr>
@@ -31,7 +47,8 @@ Es multiempresa (SaaS) desde el diseño, se despliega con un solo `docker compos
 ## Stack
 
 - **Backend:** Go 1.26, [chi](https://github.com/go-chi/chi), [pgx](https://github.com/jackc/pgx), PostgreSQL 16, JWT, bcrypt
-- **Frontend:** React 19, TypeScript, Vite, TanStack Query, React Router; CSS propio sin framework
+- **Frontend web:** React 19, TypeScript, Vite, TanStack Query, React Router; CSS propio sin framework
+- **App móvil:** React Native 0.88 con Expo SDK 58, Expo Router, TanStack Query, SecureStore para la sesión; también se exporta a web
 - **IA:** cliente propio para la API Chat Completions de OpenAI (funciona con Ollama, OpenAI, Groq, OpenRouter, DeepSeek, Mistral, vLLM, LM Studio…)
 - **Infra:** Docker multi-stage (imagen distroless sin shell, usuario no root), nginx sin privilegios, GitHub Actions
 
@@ -66,6 +83,7 @@ make seed    # datos demo
 make api     # API en :8080
 make web     # frontend en :5173 con recarga en caliente
 make test    # pruebas unitarias e integración
+make mobile  # app Expo: escanea el QR con Expo Go o presiona "w" para web
 ```
 
 Más detalle en [docs/development.md](docs/development.md).
@@ -75,6 +93,7 @@ Más detalle en [docs/development.md](docs/development.md).
 ```mermaid
 flowchart LR
   B[Navegador<br/>React SPA] -->|/api + JWT| N[nginx]
+  X[App Expo<br/>iOS, Android y web] -->|HTTPS + JWT| API
   N --> API
   subgraph API[API Go: monolito modular]
     direction TB
@@ -110,7 +129,7 @@ Modelo de amenazas (STRIDE), controles y limitaciones conocidas: [docs/security.
 | [API](docs/api.md) | Referencia de endpoints con ejemplos |
 | [Asistente de IA](docs/ai-assistant.md) | Cómo funciona, proveedores, cómo agregar herramientas |
 | [Seguridad](docs/security.md) | STRIDE, controles, limitaciones y hoja de ruta |
-| [Despliegue](docs/deployment.md) | Docker, variables de entorno, TLS, respaldos, actualizaciones |
+| [Despliegue](docs/deployment.md) | Docker, Render + GitHub Pages, variables de entorno, TLS, respaldos |
 | [Desarrollo](docs/development.md) | Entorno local, pruebas, convenciones, cómo agregar un módulo |
 | [Decisiones (ADR)](docs/adr/) | Por qué se eligió cada pieza importante |
 | [Skills para agentes](docs/skills.md) | Skills de IA instaladas en el repo y cómo usarlas |

@@ -38,6 +38,8 @@ cd frontend && npm run build
 - [ ] Consultas independientes en paralelo (`useQueries`), no en cascada.
 - [ ] Invalidación de las claves de TanStack Query afectadas.
 - [ ] Campos con etiqueta, foco visible, textos en español con mayúscula inicial.
+- [ ] Si cambió `frontend/src/lib/types.ts` o `format.ts`, la copia en `mobile/src/lib/` quedó igual.
+- [ ] App móvil: `cd mobile && npm run lint && npm run typecheck`.
 
 **Documentación**
 - [ ] `docs/api.md` actualizado si cambió la API.

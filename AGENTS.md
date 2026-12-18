@@ -17,6 +17,9 @@ ERP + CRM multiempresa para pymes. Backend Go 1.26 + PostgreSQL 16; frontend Rea
 | `backend/cmd/api`, `backend/cmd/seed` | Servidor y datos demo |
 | `frontend/src/features/<dominio>/` | Pantallas |
 | `frontend/src/lib/` | Cliente API, sesión, tipos, formato |
+| `mobile/` | App Expo (Expo Router en `src/app/`). Lee `mobile/AGENTS.md` antes de tocarla: Expo cambia entre SDKs |
+| `backend/internal/demo/` | Empresa demo; `DEMO_MODE=true` la recrea al arrancar la API |
+| `render.yaml`, `.github/workflows/pages.yml` | Demo pública: API en Render, app web en GitHub Pages |
 | `docs/` | Arquitectura, API, seguridad, IA, despliegue, ADRs |
 
 ## Comandos
@@ -25,6 +28,7 @@ ERP + CRM multiempresa para pymes. Backend Go 1.26 + PostgreSQL 16; frontend Rea
 make db && make seed      # PostgreSQL local + datos demo
 make api                  # :8080
 make web                  # :5173
+make mobile               # app Expo (Expo Go o web)
 make test                 # integración contra PostgreSQL real, con -race
 make lint                 # gofmt, vet, eslint, tsc
 make security             # gosec, govulncheck, npm audit

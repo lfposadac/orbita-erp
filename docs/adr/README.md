@@ -10,5 +10,6 @@ Cada ADR documenta una decisión importante: el contexto, lo que se decidió, la
 | [0004](0004-ia-agnostica-de-proveedor.md) | IA a través del protocolo compatible con OpenAI | Aceptada |
 | [0005](0005-inventario-con-bloqueos.md) | Inventario como libro de movimientos con bloqueos de fila | Aceptada |
 | [0006](0006-spa-y-jwt.md) | SPA en React con JWT Bearer | Aceptada, con mejora prevista |
+| [0007](0007-app-movil-expo.md) | App móvil con React Native y Expo | Aceptada |
 
 Para una decisión nueva, copia la estructura de cualquier ADR con el siguiente número. Un ADR aceptado no se edita: si la decisión cambia, se escribe otro que lo reemplace.
