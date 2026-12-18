@@ -140,7 +140,7 @@ func (c *Client) Run(ctx context.Context, msgs []Message, tools []Tool) (string,
 	for _, t := range tools {
 		byName[t.Name] = t
 	}
-	var steps []Step
+	steps := []Step{}
 	for round := 0; round < maxRounds; round++ {
 		reply, err := c.complete(ctx, msgs, tools)
 		if err != nil {

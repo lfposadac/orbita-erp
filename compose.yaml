@@ -51,7 +51,7 @@ services:
         condition: service_healthy
 
   # Modelo de IA local y gratuito. Actívalo con: docker compose --profile ai up -d
-  # Luego descarga un modelo: docker compose exec ollama ollama pull qwen2.5:7b
+  # Luego descarga un modelo con tool calling: docker compose exec ollama ollama pull llama3.2:3b
   ollama:
     image: ollama/ollama:${OLLAMA_VERSION:-0.12.0}
     profiles: ["ai"]
