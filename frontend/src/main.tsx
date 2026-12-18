@@ -17,7 +17,13 @@ import './styles.css'
 // Anti-clickjacking en hosting estático (GitHub Pages no permite enviar
 // X-Frame-Options ni frame-ancestors): si alguien incrusta la app en un iframe,
 // la app se niega a mostrarse y sale del marco.
-if (window.top !== window.self) {
+//
+// La demo pública lo desactiva (VITE_ALLOW_EMBED=true) para que se pueda ver
+// en simuladores de teléfono y portafolios. Es seguro ahí porque la sesión no
+// es «ambiental»: no hay cookies, el token va en una cabecera y el navegador
+// aísla el sessionStorage del iframe, así que un sitio que enmarque la app no
+// hereda ninguna sesión que pueda secuestrar con clics engañosos.
+if (window.top !== window.self && import.meta.env.VITE_ALLOW_EMBED !== 'true') {
   document.body.textContent = t('Órbita no se puede mostrar dentro de otro sitio.')
   try {
     window.top!.location.href = window.location.href

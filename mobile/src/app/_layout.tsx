@@ -11,8 +11,10 @@ import { I18nProvider } from '@/i18n/react'
 import { BackButton } from '@/components/BackButton'
 
 // En la web, la app no se deja incrustar en iframes ajenos (clickjacking).
-// GitHub Pages no permite enviar X-Frame-Options, así que se hace aquí.
-if (Platform.OS === 'web' && typeof window !== 'undefined' && window.top !== window.self) {
+// GitHub Pages no permite enviar X-Frame-Options, así que se hace aquí. La demo
+// pública lo permite (EXPO_PUBLIC_ALLOW_EMBED=true) para verse en simuladores de
+// teléfono: sin cookies ni sesión compartida, no hay sesión que secuestrar.
+if (Platform.OS === 'web' && typeof window !== 'undefined' && window.top !== window.self && process.env.EXPO_PUBLIC_ALLOW_EMBED !== 'true') {
   window.top!.location.href = window.location.href
 }
 
