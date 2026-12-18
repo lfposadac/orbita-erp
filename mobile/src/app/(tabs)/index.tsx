@@ -1,18 +1,22 @@
+import { useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
-import { money, moneyShort, monthLong, num, pct } from '@/lib/format'
+import { money, moneyShort, monthLong, num, pct, stageLabel } from '@/lib/format'
 import type { Dashboard } from '@/lib/types'
 import { c, space } from '@/lib/theme'
-import { Badge, Card, ErrorText, ListRow, Loading, Screen, s } from '@/components/ui'
+import { Badge, Card, Chips, ErrorText, ListRow, Loading, Screen, s } from '@/components/ui'
 import { SalesBars } from '@/components/SalesBars'
+import { t, tn } from '@/i18n'
 
 export default function Inicio() {
   const { me } = useAuth()
   const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get<Dashboard>('/dashboard') })
-  if (q.isLoading) return <Loading label="Cargando tablero…" />
+  // Pendientes en un selector, no en tarjetas apiladas: menos scroll.
+  const [tab, setTab] = useState<'overdue' | 'stock'>('overdue')
+  if (q.isLoading) return <Loading label={t('Cargando tablero…')} />
   if (!q.data) return <Screen><ErrorText error={q.error} /></Screen>
   const k = q.data.kpis
   const now = new Date()
@@ -22,32 +26,33 @@ export default function Inicio() {
 
   return (
     <Screen refreshing={q.isRefetching} onRefresh={q.refetch}>
-      <Text style={s.muted}>Hola, {me?.name.split(' ')[0]}.</Text>
+      <Text style={s.muted}>{t('Hola, {name}.', { name: me?.name.split(' ')[0] ?? '' })}</Text>
       <Card>
         <View style={{ padding: space.l, gap: 4 }}>
-          <Text style={s.muted}>Facturado en {monthLong(now)}</Text>
+          <Text style={s.muted}>{t('Facturado en {month}', { month: monthLong(now) })}</Text>
           <Text style={st.big}>{moneyShort(k.sales_month)}</Text>
           <Text style={s.body}>
-            {k.invoices_month} facturas hasta hoy. {prev[0]?.toUpperCase() + prev.slice(1)} cerró en <Text style={{ fontWeight: '700' }}>{moneyShort(k.sales_prev_month)}</Text>.
+            {tn(k.invoices_month, '{n} factura hasta hoy.', '{n} facturas hasta hoy.')} {t('{month} cerró en', { month: prev[0]?.toUpperCase() + prev.slice(1) })}{' '}
+            <Text style={{ fontWeight: '700' }}>{moneyShort(k.sales_prev_month)}</Text>.
           </Text>
         </View>
         <View style={{ paddingHorizontal: space.l, paddingBottom: space.m }}>
           <SalesBars data={q.data.sales_by_month} />
         </View>
         <View style={st.kpis}>
-          <Kpi label="Por cobrar" value={moneyShort(k.receivable)} hint={k.overdue_count ? `${moneyShort(k.overdue_amount)} vencido` : 'Nada vencido'} warn={k.overdue_count > 0} />
-          <Kpi label="Pipeline" value={moneyShort(k.open_pipeline)} hint={`${moneyShort(k.weighted_pipeline)} ponderado`} />
-          <Kpi label="Ganado este mes" value={moneyShort(k.won_month)} hint="negocios cerrados" />
-          <Kpi label="Tasa de cierre" value={pct(k.win_rate)} hint="últimos 90 días" />
+          <Kpi label={t('Por cobrar')} value={moneyShort(k.receivable)} hint={k.overdue_count ? t('{amount} vencido', { amount: moneyShort(k.overdue_amount) }) : t('Nada vencido')} warn={k.overdue_count > 0} />
+          <Kpi label={t('Pipeline')} value={moneyShort(k.open_pipeline)} hint={t('{amount} ponderado', { amount: moneyShort(k.weighted_pipeline) })} />
+          <Kpi label={t('Ganado este mes')} value={moneyShort(k.won_month)} hint={t('negocios cerrados')} />
+          <Kpi label={t('Tasa de cierre')} value={pct(k.win_rate)} hint={t('últimos 90 días')} />
         </View>
       </Card>
 
-      <Card title="Pipeline por etapa">
+      <Card title={t('Pipeline por etapa')}>
         <View style={{ padding: space.l, gap: 10 }}>
           {open.map((p) => (
             <View key={p.stage_id} style={{ gap: 4 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={s.body}>{p.stage}</Text>
+                <Text style={s.body}>{stageLabel(p.stage)}</Text>
                 <Text style={s.money}>
                   {moneyShort(p.value)} <Text style={s.muted}>({p.deals})</Text>
                 </Text>
@@ -60,26 +65,41 @@ export default function Inicio() {
         </View>
       </Card>
 
-      <Card title="Facturas vencidas">
-        {q.data.overdue.length === 0 && <ListRow first title="Ninguna. Buen trabajo de cartera." />}
+      <View style={{ gap: space.s }}>
+        <Chips
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'overdue', label: t('Vencidas ({n})', { n: q.data.overdue.length }) },
+            { value: 'stock', label: t('Por reponer ({n})', { n: q.data.low_stock.length }) },
+          ]}
+        />
+      </View>
+
+      {tab === 'overdue' && (
+      <Card title={t('Facturas vencidas')}>
+        {q.data.overdue.length === 0 && <ListRow first title={t('Ninguna. Buen trabajo de cartera.')} />}
         {q.data.overdue.slice(0, 5).map((o, i) => (
           <ListRow
             key={o.id}
             first={i === 0}
             title={o.number}
-            subtitle={`${o.customer}, ${o.days_late} días de mora`}
+            subtitle={`${o.customer}, ${tn(o.days_late, '{n} día de mora', '{n} días de mora')}`}
             right={<Text style={s.money}>{money(o.balance)}</Text>}
             onPress={() => router.push({ pathname: '/documento/[id]', params: { id: o.id } })}
           />
         ))}
       </Card>
+      )}
 
-      <Card title="Stock por reponer">
-        {q.data.low_stock.length === 0 && <ListRow first title="Todo está sobre el mínimo." />}
-        {q.data.low_stock.map((p, i) => (
-          <ListRow key={p.id} first={i === 0} title={p.name} subtitle={p.sku} right={<Badge color="amber" label={`${num(p.stock, 0)} / mín ${num(p.min_stock, 0)}`} />} />
+      {tab === 'stock' && (
+      <Card title={t('Stock por reponer')}>
+        {q.data.low_stock.length === 0 && <ListRow first title={t('Todo está sobre el mínimo.')} />}
+        {q.data.low_stock.slice(0, 5).map((p, i) => (
+          <ListRow key={p.id} first={i === 0} title={p.name} subtitle={p.sku} right={<Badge color="amber" label={t('{stock} / mín {min}', { stock: num(p.stock, 0), min: num(p.min_stock, 0) })} />} />
         ))}
       </Card>
+      )}
     </Screen>
   )
 }

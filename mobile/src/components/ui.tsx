@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
+import { useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native'
 import { c, radius, space } from '@/lib/theme'
 import { statusLabel } from '@/lib/format'
+import { t } from '@/i18n'
 
 export function Screen(props: { children: ReactNode; refreshing?: boolean; onRefresh?: () => void; padded?: boolean }) {
   return (
@@ -77,8 +79,8 @@ const statusTone: Record<string, keyof typeof tone> = {
 }
 
 export function StatusBadge({ status, overdue }: { status: string; overdue?: boolean }) {
-  if (overdue) return <Badge label="Vencida" color="red" />
-  return <Badge label={statusLabel[status] ?? status} color={statusTone[status] ?? 'neutral'} />
+  if (overdue) return <Badge label={t('Vencida')} color="red" />
+  return <Badge label={statusLabel(status)} color={statusTone[status] ?? 'neutral'} />
 }
 
 export function Button(props: { label: string; onPress: () => void; kind?: 'primary' | 'default' | 'danger'; disabled?: boolean; busy?: boolean }) {
@@ -124,11 +126,11 @@ export function Chips<T extends string>(props: { value: T; options: { value: T; 
   )
 }
 
-export function Loading({ label = 'Cargando…' }: { label?: string }) {
+export function Loading({ label }: { label?: string }) {
   return (
     <View style={{ padding: 40, alignItems: 'center', gap: 10 }}>
       <ActivityIndicator color={c.brand} size="large" />
-      <Text style={s.muted}>{label}</Text>
+      <Text style={s.muted}>{label ?? t('Cargando…')}</Text>
     </View>
   )
 }
@@ -137,7 +139,7 @@ export function ErrorText({ error }: { error: unknown }) {
   if (!error) return null
   return (
     <View style={s.alert} accessibilityRole="alert">
-      <Text style={{ color: c.red, fontWeight: '600' }}>{error instanceof Error ? error.message : 'Algo salió mal.'}</Text>
+      <Text style={{ color: c.red, fontWeight: '600' }}>{error instanceof Error ? error.message : t('Algo salió mal.')}</Text>
     </View>
   )
 }
@@ -146,7 +148,57 @@ export function Empty({ text }: { text: string }) {
   return <Text style={[s.muted, { padding: space.l, textAlign: 'center' }]}>{text}</Text>
 }
 
+/**
+ * Paginación en el cliente: muestra `size` elementos por página en lugar de
+ * una lista infinita. Vuelve a la página 1 cuando cambia `resetKey` (filtros).
+ */
+export function usePaged<T>(items: T[] | undefined, size = 8, resetKey = '') {
+  const [state, setState] = useState({ page: 1, key: resetKey })
+  const page0 = state.key === resetKey ? state.page : 1
+  const total = items?.length ?? 0
+  const pages = Math.max(1, Math.ceil(total / size))
+  const page = Math.min(page0, pages)
+  return {
+    slice: (items ?? []).slice((page - 1) * size, page * size),
+    page,
+    pages,
+    total,
+    from: total ? (page - 1) * size + 1 : 0,
+    to: Math.min(page * size, total),
+    setPage: (n: number) => setState({ page: n, key: resetKey }),
+  }
+}
+
+export function Pager(p: { page: number; pages: number; total: number; from: number; to: number; setPage: (n: number) => void }) {
+  if (p.total === 0) return null
+  return (
+    <View style={s.pager} accessibilityRole="toolbar" accessibilityLabel={t('Paginación')}>
+      <Text style={s.muted}>{t('{from}–{to} de {total}', { from: p.from, to: p.to, total: p.total })}</Text>
+      {p.pages > 1 && (
+        <View style={{ flexDirection: 'row' }}>
+          <PagerBtn label="‹" a11y={t('Página anterior')} disabled={p.page <= 1} onPress={() => p.setPage(p.page - 1)} />
+          <View style={[s.pagerBtn, s.pagerCurrent]}>
+            <Text style={{ color: '#fff', fontWeight: '700' }}>{t('{page} / {pages}', { page: p.page, pages: p.pages })}</Text>
+          </View>
+          <PagerBtn label="›" a11y={t('Página siguiente')} disabled={p.page >= p.pages} onPress={() => p.setPage(p.page + 1)} />
+        </View>
+      )}
+    </View>
+  )
+}
+
+function PagerBtn(p: { label: string; a11y: string; disabled: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={p.onPress} disabled={p.disabled} accessibilityRole="button" accessibilityLabel={p.a11y} accessibilityState={{ disabled: p.disabled }} hitSlop={6} style={({ pressed }) => [s.pagerBtn, p.disabled && { opacity: 0.35 }, pressed && { backgroundColor: c.surface3 }]}>
+      <Text style={{ color: c.ink, fontSize: 18, fontWeight: '700' }}>{p.label}</Text>
+    </Pressable>
+  )
+}
+
 export const s = StyleSheet.create({
+  pager: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.l, paddingVertical: space.m, borderTopWidth: 1, borderTopColor: c.lineSoft, gap: space.m },
+  pagerBtn: { minWidth: 40, height: 36, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.line, backgroundColor: c.surface2, marginLeft: -1 },
+  pagerCurrent: { backgroundColor: c.violet, borderColor: c.violet },
   maxWidth: { width: '100%', maxWidth: 960, alignSelf: 'center' },
   card: { backgroundColor: c.surface, borderRadius: radius.m, borderWidth: 1, borderColor: c.line, overflow: 'hidden' },
   cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: space.l, paddingVertical: space.m, borderBottomWidth: 1, borderBottomColor: c.lineSoft },

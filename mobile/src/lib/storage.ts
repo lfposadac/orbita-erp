@@ -1,17 +1,18 @@
 import { Platform } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 
-// En el teléfono el token va al llavero del sistema (SecureStore).
-// En la web va a sessionStorage, igual que el frontend React: se borra al
-// cerrar la pestaña y no queda en disco. Usa una clave propia porque ambas
-// apps comparten origen en GitHub Pages.
-const KEY = 'orbita.token'
-const WEB_KEY = 'orbita.app.session'
+// En el teléfono el refresh token va al llavero del sistema (SecureStore:
+// Keychain en iOS, Keystore en Android). En la web va a sessionStorage, igual
+// que el frontend React: se borra al cerrar la pestaña. El access token nunca
+// se guarda: vive en memoria (ver lib/api.ts).
+const KEY = 'orbita.refresh'
+const WEB_KEY = 'orbita.app.refresh'
 
 function web(): Storage | undefined {
   try {
-    // Limpia el token que versiones anteriores guardaban en localStorage.
-    globalThis.localStorage?.removeItem(KEY)
+    // Limpia los tokens de larga vida que guardaban versiones anteriores.
+    globalThis.localStorage?.removeItem('orbita.token')
+    globalThis.sessionStorage?.removeItem('orbita.app.session')
     return globalThis.sessionStorage
   } catch {
     return undefined
@@ -29,6 +30,31 @@ export const tokenStore = {
   },
   async clear(): Promise<void> {
     if (Platform.OS === 'web') return web()?.removeItem(WEB_KEY)
-    await SecureStore.deleteItemAsync(KEY)
+    await Promise.all([SecureStore.deleteItemAsync(KEY), SecureStore.deleteItemAsync('orbita.token')])
+  },
+}
+
+/** Preferencias no sensibles (idioma). */
+export const prefStore = {
+  async get(k: string): Promise<string | null> {
+    if (Platform.OS === 'web') {
+      try {
+        return globalThis.localStorage?.getItem(`orbita.app.${k}`) ?? null
+      } catch {
+        return null
+      }
+    }
+    return SecureStore.getItemAsync(`orbita.pref.${k}`)
+  },
+  async set(k: string, v: string): Promise<void> {
+    if (Platform.OS === 'web') {
+      try {
+        globalThis.localStorage?.setItem(`orbita.app.${k}`, v)
+      } catch {
+        /* sin almacenamiento */
+      }
+      return
+    }
+    await SecureStore.setItemAsync(`orbita.pref.${k}`, v)
   },
 }

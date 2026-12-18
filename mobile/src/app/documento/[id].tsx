@@ -4,10 +4,11 @@ import { Stack, router, useLocalSearchParams } from 'expo-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
-import { date, docKindLabel, money, num } from '@/lib/format'
+import { date, docKindLabel, money, num, pct } from '@/lib/format'
 import type { SalesDocument } from '@/lib/types'
 import { space } from '@/lib/theme'
 import { Button, Card, ErrorText, Field, ListRow, Loading, Screen, StatusBadge, s } from '@/components/ui'
+import { t } from '@/i18n'
 
 export default function DocumentoDetalle() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -38,51 +39,51 @@ export default function DocumentoDetalle() {
     <Screen>
       <Stack.Screen options={{ title: d.number }} />
       <View style={{ gap: 6 }}>
-        <Text style={s.muted}>{docKindLabel[d.kind]}</Text>
+        <Text style={s.muted}>{docKindLabel(d.kind)}</Text>
         <Text style={s.h1}>{d.number}</Text>
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <StatusBadge status={d.status} overdue={d.overdue} />
           <Text style={s.muted}>
             {date(d.issue_date)}
-            {d.due_date ? `, vence ${date(d.due_date)}` : ''}
+            {d.due_date ? `, ${t('vence {date}', { date: date(d.due_date) })}` : ''}
           </Text>
         </View>
         <Text style={s.body}>
           {d.contact_name}
-          {d.contact_tax_id ? `, NIT ${d.contact_tax_id}` : ''}
+          {d.contact_tax_id ? `, ${t('NIT')} ${d.contact_tax_id}` : ''}
         </Text>
       </View>
 
-      <Card title="Líneas">
+      <Card title={t('Líneas')}>
         {d.lines?.map((l, i) => (
           <ListRow
             key={l.id}
             first={i === 0}
             title={l.description}
-            subtitle={`${num(l.qty)} × ${money(l.unit_price)}${l.discount_pct ? `, −${num(l.discount_pct)} %` : ''}, IVA ${num(l.tax_rate)} %`}
+            subtitle={`${num(l.qty)} × ${money(l.unit_price)}${l.discount_pct ? `, −${pct(l.discount_pct)}` : ''}, ${t('IVA')} ${pct(l.tax_rate)}`}
             right={<Text style={s.money}>{money(l.subtotal)}</Text>}
           />
         ))}
         <View style={{ padding: space.l, gap: 4, alignItems: 'flex-end' }}>
-          <Text style={s.body}>Subtotal {money(d.subtotal)}</Text>
-          <Text style={s.body}>IVA {money(d.tax_total)}</Text>
-          <Text style={[s.h2, { fontSize: 20 }]}>Total {money(d.total)}</Text>
-          {d.kind === 'invoice' && d.paid_total > 0 && <Text style={s.body}>Saldo {money(d.balance)}</Text>}
+          <Text style={s.body}>{t('Subtotal')} {money(d.subtotal)}</Text>
+          <Text style={s.body}>{t('IVA')} {money(d.tax_total)}</Text>
+          <Text style={[s.h2, { fontSize: 20 }]}>{t('Total')} {money(d.total)}</Text>
+          {d.kind === 'invoice' && d.paid_total > 0 && <Text style={s.body}>{t('Saldo')} {money(d.balance)}</Text>}
         </View>
       </Card>
 
       {canWrite && (canConvertQuote || canInvoice || canPay) && (
-        <Card title="Acciones">
+        <Card title={t('Acciones')}>
           <View style={{ padding: space.l, gap: space.m }}>
             <ErrorText error={act.error} />
-            {canConvertQuote && <Button kind="primary" label="Convertir en pedido (descuenta inventario)" busy={busy} onPress={() => act.mutate({ path: 'convert' })} />}
-            {canInvoice && <Button kind="primary" label="Facturar pedido" busy={busy} onPress={() => act.mutate({ path: 'convert', body: { due_days: 30 } })} />}
+            {canConvertQuote && <Button kind="primary" label={t('Convertir en pedido (descuenta inventario)')} busy={busy} onPress={() => act.mutate({ path: 'convert' })} />}
+            {canInvoice && <Button kind="primary" label={t('Facturar pedido')} busy={busy} onPress={() => act.mutate({ path: 'convert', body: { due_days: 30 } })} />}
             {canPay && (
               <>
-                <Field label={`Registrar pago (saldo ${money(d.balance)})`} keyboardType="numeric" placeholder={String(d.balance)} value={amount} onChangeText={setAmount} />
+                <Field label={t('Registrar pago (saldo {amount})', { amount: money(d.balance) })} keyboardType="numeric" placeholder={String(d.balance)} value={amount} onChangeText={setAmount} />
                 <Button
                   kind="primary"
-                  label={amount ? `Registrar ${money(Number(amount) || 0)}` : 'Pagar saldo completo'}
+                  label={amount ? t('Registrar {amount}', { amount: money(Number(amount) || 0) }) : t('Pagar saldo completo')}
                   busy={busy}
                   onPress={() => act.mutate({ path: 'payments', body: { amount: amount ? Number(amount) : d.balance, method: 'transfer' } })}
                 />
@@ -93,9 +94,9 @@ export default function DocumentoDetalle() {
       )}
 
       {d.related && d.related.length > 0 && (
-        <Card title="Relacionados">
+        <Card title={t('Relacionados')}>
           {d.related.map((r, i) => (
-            <ListRow key={r.id} first={i === 0} title={`${docKindLabel[r.kind]} ${r.number}`} right={<StatusBadge status={r.status} />} onPress={() => router.push({ pathname: '/documento/[id]', params: { id: r.id } })} />
+            <ListRow key={r.id} first={i === 0} title={`${docKindLabel(r.kind)} ${r.number}`} right={<StatusBadge status={r.status} />} onPress={() => router.push({ pathname: '/documento/[id]', params: { id: r.id } })} />
           ))}
         </Card>
       )}

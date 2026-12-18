@@ -4,13 +4,14 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { c, space } from '@/lib/theme'
 import { Button, Card, Loading, s } from '@/components/ui'
+import { t } from '@/i18n'
 
 interface Msg {
   role: 'user' | 'assistant'
   content: string
 }
 
-const suggestions = ['¿Qué productos debo reponer?', '¿Qué facturas están vencidas?', '¿Quiénes son mis mejores clientes?']
+const suggestions = () => [t('¿Qué productos debo reponer?'), t('¿Qué facturas están vencidas?'), t('¿Quiénes son mis mejores clientes?')]
 
 export default function Asistente() {
   const status = useQuery({ queryKey: ['ai-status'], queryFn: () => api.get<{ enabled: boolean; model?: string }>('/ai/status') })
@@ -20,7 +21,7 @@ export default function Asistente() {
   const chat = useMutation({
     mutationFn: (history: Msg[]) => api.post<{ answer: string }>('/ai/chat', { messages: history }),
     onSuccess: (r) => setMsgs((m) => [...m, { role: 'assistant', content: r.answer }]),
-    onError: (e) => setMsgs((m) => [...m, { role: 'assistant', content: `No pude responder: ${e.message}` }]),
+    onError: (e) => setMsgs((m) => [...m, { role: 'assistant', content: t('No pude responder: {error}', { error: e.message }) }]),
   })
   const ask = (text: string) => {
     const q = text.trim()
@@ -35,14 +36,13 @@ export default function Asistente() {
   if (status.data && !status.data.enabled) {
     return (
       <ScrollView contentContainerStyle={[s.maxWidth, { padding: space.l }]}>
-        <Card title="Asistente no activo en esta demo">
+        <Card title={t('Asistente no activo en esta demo')}>
           <View style={{ padding: space.l, gap: space.m }}>
             <Text style={s.body}>
-              Órbita incluye un asistente que responde preguntas sobre el negocio consultando los datos con herramientas de solo lectura. Funciona con cualquier
-              modelo compatible con la API de OpenAI: Ollama local y gratuito, OpenAI, Groq, DeepSeek…
+              {t('Órbita incluye un asistente que responde preguntas sobre el negocio consultando los datos con herramientas de solo lectura. Funciona con cualquier modelo compatible con la API de OpenAI: Ollama local y gratuito, OpenAI, Groq, DeepSeek…')}
             </Text>
             <Text style={s.body}>
-              Esta demo pública corre en un servidor gratuito sin modelo de IA. En una instalación propia se activa con dos variables: AI_BASE_URL y AI_MODEL.
+              {t('Esta demo pública corre en un servidor gratuito sin modelo de IA. En una instalación propia se activa con dos variables: AI_BASE_URL y AI_MODEL.')}
             </Text>
           </View>
         </Card>
@@ -54,8 +54,8 @@ export default function Asistente() {
       <ScrollView ref={scroll} onContentSizeChange={() => scroll.current?.scrollToEnd()} contentContainerStyle={[s.maxWidth, { padding: space.l, gap: space.m }]}>
         {msgs.length === 0 && (
           <View style={{ gap: space.s }}>
-            <Text style={s.h2}>¿Qué quieres saber de tu negocio?</Text>
-            {suggestions.map((q) => (
+            <Text style={s.h2}>{t('¿Qué quieres saber de tu negocio?')}</Text>
+            {suggestions().map((q) => (
               <Pressable key={q} onPress={() => ask(q)} style={{ borderWidth: 1, borderColor: c.line, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: c.surface2, alignSelf: 'flex-start' }}>
                 <Text style={{ color: c.ink2 }}>{q}</Text>
               </Pressable>
@@ -67,11 +67,11 @@ export default function Asistente() {
             <Text style={{ color: m.role === 'user' ? '#fff' : c.ink, fontSize: 15, lineHeight: 21 }}>{m.content}</Text>
           </View>
         ))}
-        {chat.isPending && <Text style={s.muted}>Consultando tus datos…</Text>}
+        {chat.isPending && <Text style={s.muted}>{t('Consultando tus datos…')}</Text>}
       </ScrollView>
       <View style={[s.maxWidth, { flexDirection: 'row', gap: 8, padding: space.m, borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.surface }]}>
-        <TextInput style={[s.input, { flex: 1 }]} value={input} onChangeText={setInput} placeholder="Escribe tu pregunta" onSubmitEditing={() => ask(input)} accessibilityLabel="Pregunta" />
-        <Button label="Enviar" kind="primary" onPress={() => ask(input)} disabled={!input.trim()} busy={chat.isPending} />
+        <TextInput style={[s.input, { flex: 1 }]} value={input} onChangeText={setInput} placeholder={t('Escribe tu pregunta')} onSubmitEditing={() => ask(input)} accessibilityLabel={t('Pregunta')} />
+        <Button label={t('Enviar')} kind="primary" onPress={() => ask(input)} disabled={!input.trim()} busy={chat.isPending} />
       </View>
     </KeyboardAvoidingView>
   )

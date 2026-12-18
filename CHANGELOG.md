@@ -5,6 +5,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 ## [Sin publicar]
 
 ### Agregado
+- **Sesiones con access token + refresh token** ([ADR 0008](docs/adr/0008-access-y-refresh-tokens.md)): JWT de 15 min con `sid`, refresh token opaco con hash SHA-256, rotación en cada uso, revocación de la familia al detectar reutilización, logout que revoca en el servidor, `POST /auth/refresh` y `POST /auth/logout`. Migración `002_refresh_tokens.sql`.
+- **Español e inglés** en web, app y API ([ADR 0009](docs/adr/0009-i18n-msgid.md)): idioma del navegador o del teléfono por defecto, selector ES/EN, errores de la API según `Accept-Language`, asistente que responde en el idioma de la interfaz, verificación automática de traducciones en lint y en pruebas.
+- Paginación en todas las listas largas, pestañas en el tablero, la ficha de contacto y Ajustes, columnas del pipeline plegables, botones «Volver» en las pantallas de detalle (web y app).
+- Rediseño oscuro con colores planos (violeta y rosado, sin degradados) y esquinas rectas; paleta de comandos (`Ctrl/⌘ + K`); página pública del autor.
+- Seguridad del cliente: CSP en el build, anti-clickjacking, Markdown seguro para el asistente, cierre por inactividad y entre pestañas.
+- IP real del cliente detrás de proxy (`TRUST_PROXY`, entrada más a la derecha de `X-Forwarded-For`) y límite de intentos fallidos por cuenta.
+- Documentación: [frontend.md](docs/frontend.md) y sección de principios SOLID en la arquitectura.
+- GitHub Pages publica la web React en la raíz y la app Expo en `/app/`.
 - App móvil en React Native con Expo SDK 58 (Expo Router): tablero, clientes, pipeline, ventas con conversión y pagos, productos, asistente y página del autor. Se exporta a web.
 - Demo pública: `render.yaml` (API + PostgreSQL en Render) y workflow de GitHub Pages para la app web.
 - `DEMO_MODE`: la API recrea la empresa demo en cada arranque. El seed pasó a `internal/demo` para reutilizarlo.

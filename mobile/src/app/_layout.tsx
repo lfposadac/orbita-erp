@@ -6,6 +6,9 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AuthProvider } from '@/lib/auth'
 import { ApiError } from '@/lib/api'
 import { c } from '@/lib/theme'
+import { t } from '@/i18n'
+import { I18nProvider } from '@/i18n/react'
+import { BackButton } from '@/components/BackButton'
 
 // En la web, la app no se deja incrustar en iframes ajenos (clickjacking).
 // GitHub Pages no permite enviar X-Frame-Options, así que se hace aquí.
@@ -27,6 +30,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
+          <I18nProvider>
           <StatusBar style="light" />
           <Stack
             screenOptions={{
@@ -35,17 +39,17 @@ export default function RootLayout() {
               headerTitleStyle: { fontWeight: '700' },
               contentStyle: { backgroundColor: c.bg },
               headerShadowVisible: false,
-              headerBackTitle: 'Atrás',
             }}
           >
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen name="login" options={{ headerShown: false }} />
-            <Stack.Screen name="autor" options={{ title: 'Autor' }} />
-            <Stack.Screen name="contacto/[id]" options={{ title: 'Contacto' }} />
-            <Stack.Screen name="documento/[id]" options={{ title: 'Documento' }} />
-            <Stack.Screen name="productos" options={{ title: 'Productos' }} />
-            <Stack.Screen name="asistente" options={{ title: 'Asistente' }} />
+            <Stack.Screen name="autor" options={{ title: t('Autor'), headerLeft: () => <BackButton fallback="/" /> }} />
+            <Stack.Screen name="contacto/[id]" options={{ title: t('Contacto'), headerLeft: () => <BackButton fallback="/contactos" /> }} />
+            <Stack.Screen name="documento/[id]" options={{ title: t('Documento'), headerLeft: () => <BackButton fallback="/ventas" /> }} />
+            <Stack.Screen name="productos" options={{ title: t('Productos'), headerLeft: () => <BackButton fallback="/mas" /> }} />
+            <Stack.Screen name="asistente" options={{ title: t('Asistente'), headerLeft: () => <BackButton fallback="/mas" /> }} />
           </Stack>
+          </I18nProvider>
         </AuthProvider>
       </QueryClientProvider>
     </SafeAreaProvider>

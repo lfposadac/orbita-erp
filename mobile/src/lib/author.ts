@@ -2,7 +2,7 @@
 export const author = {
   name: 'Luis Fernando Posada Cano',
   title: 'Full Stack Engineer',
-  stack: 'Go · Node.js · React · React Native · TypeScript · PostgreSQL · AWS',
+  stack: 'Go, Node.js, React, React Native, TypeScript, PostgreSQL, AWS',
   city: 'Medellín, Colombia',
   email: 'luisposadacano12@gmail.com',
   linkedin: 'https://www.linkedin.com/in/luis-fernando-posada-cano-202657168/',

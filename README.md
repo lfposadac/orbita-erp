@@ -2,11 +2,14 @@
 
 Órbita reúne en una sola aplicación lo que una pyme comercial necesita para vender: clientes, pipeline, cotizaciones, pedidos, facturas, cartera e inventario. Además trae un asistente de IA que responde preguntas sobre el negocio con los datos reales de la empresa, **con el modelo que tú elijas**: local y gratuito con Ollama, o cualquier proveedor compatible con la API de OpenAI.
 
-Es multiempresa (SaaS) desde el diseño, se despliega con un solo `docker compose up` y no depende de ningún proveedor de IA para funcionar. Tiene cliente web (React) y app móvil (React Native con Expo).
+Es multiempresa (SaaS) desde el diseño, se despliega con un solo `docker compose up` y no depende de ningún proveedor de IA para funcionar. Tiene cliente web (React) y app móvil (React Native con Expo), ambos **en español e inglés** según el idioma del navegador o del teléfono.
 
 ## Demo en vivo
 
-**[lfposadac.github.io/orbita-erp](https://lfposadac.github.io/orbita-erp/)**: la app Expo compilada para web, conectada a la API Go real en Render. Entra con **demo@orbita.dev** / **demo-orbita-2026** (ya vienen escritos).
+- **Web (React):** [lfposadac.github.io/orbita-erp](https://lfposadac.github.io/orbita-erp/)
+- **App (Expo exportada a web):** [lfposadac.github.io/orbita-erp/app/](https://lfposadac.github.io/orbita-erp/app/)
+
+Ambas usan la API Go real en Render. Entra con **demo@orbita.dev** / **demo-orbita-2026** (ya vienen escritos). Se abren en el idioma de tu navegador; el selector ES/EN lo cambia.
 
 - El servidor es del plan gratuito: si nadie lo ha usado en los últimos 15 minutos tarda cerca de un minuto en despertar. La pantalla de inicio lo avisa.
 - Los datos se recrean cada vez que el servidor arranca, así que puedes crear, convertir y facturar sin miedo.
@@ -29,7 +32,7 @@ Es multiempresa (SaaS) desde el diseño, se despliega con un solo `docker compos
   <tr>
     <td width="33%"><img src="docs/screenshots/movil-login.png" alt="App móvil: inicio de sesión"></td>
     <td width="33%"><img src="docs/screenshots/movil-tablero.png" alt="App móvil: tablero"></td>
-    <td width="33%"><img src="docs/screenshots/movil-factura.png" alt="App móvil: factura pagada"></td>
+    <td width="33%"><img src="docs/screenshots/movil-factura.png" alt="App móvil: factura vencida con pago pendiente"></td>
   </tr>
 </table>
 
@@ -40,15 +43,19 @@ Es multiempresa (SaaS) desde el diseño, se despliega con un solo `docker compos
   </tr>
   <tr>
     <td><img src="docs/screenshots/inventario.png" alt="Inventario"></td>
+    <td><img src="docs/screenshots/contacts-en.png" alt="Contactos en inglés, con paginación"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/busqueda.png" alt="Paleta de comandos con Ctrl+K"></td>
     <td><img src="docs/screenshots/asistente.png" alt="Asistente de IA"></td>
   </tr>
 </table>
 
 ## Stack
 
-- **Backend:** Go 1.26, [chi](https://github.com/go-chi/chi), [pgx](https://github.com/jackc/pgx), PostgreSQL 16, JWT, bcrypt
-- **Frontend web:** React 19, TypeScript, Vite, TanStack Query, React Router; CSS propio sin framework
-- **App móvil:** React Native 0.88 con Expo SDK 58, Expo Router, TanStack Query, SecureStore para la sesión; también se exporta a web
+- **Backend:** Go 1.26, [chi](https://github.com/go-chi/chi), [pgx](https://github.com/jackc/pgx), PostgreSQL 16, JWT + refresh tokens rotativos, bcrypt
+- **Frontend web:** React 19, TypeScript, Vite, TanStack Query, React Router; CSS propio sin framework; i18n propia (es/en)
+- **App móvil:** React Native 0.88 con Expo SDK 58, Expo Router, TanStack Query, SecureStore para la sesión, expo-localization; también se exporta a web
 - **IA:** cliente propio para la API Chat Completions de OpenAI (funciona con Ollama, OpenAI, Groq, OpenRouter, DeepSeek, Mistral, vLLM, LM Studio…)
 - **Infra:** Docker multi-stage (imagen distroless sin shell, usuario no root), nginx sin privilegios, GitHub Actions
 
@@ -92,8 +99,8 @@ Más detalle en [docs/development.md](docs/development.md).
 
 ```mermaid
 flowchart LR
-  B[Navegador<br/>React SPA] -->|/api + JWT| N[nginx]
-  X[App Expo<br/>iOS, Android y web] -->|HTTPS + JWT| API
+  B[Navegador<br/>React SPA] -->|/api + access token| N[nginx]
+  X[App Expo<br/>iOS, Android y web] -->|HTTPS + access token| API
   N --> API
   subgraph API[API Go: monolito modular]
     direction TB
@@ -114,9 +121,9 @@ La seguridad no es una capa al final, está en el diseño:
 - **Aislamiento entre empresas** en cada consulta, y verificación de que todo ID referenciado (cliente, producto, etapa…) pertenezca a la misma empresa, para evitar IDOR. Hay pruebas que intentan cruzar datos entre empresas.
 - **Inventario sin sobreventa:** bloqueo de filas en PostgreSQL; una prueba lanza 10 pedidos simultáneos sobre 5 unidades y verifica que solo 5 pasen.
 - **Dinero exacto:** los importes los calcula PostgreSQL con `numeric` en columnas generadas, no con `float`.
-- **Autenticación:** bcrypt (costo 12), JWT HS256 con algoritmo fijo, emisor y expiración obligatorios; el rol y el estado del usuario se releen en cada petición, así desactivar a alguien tiene efecto inmediato.
+- **Sesiones con access token + refresh token:** JWT de 15 minutos solo en memoria y refresh token opaco que rota en cada uso; si alguien reutiliza uno viejo se revoca la sesión entera. Cerrar sesión la revoca en el servidor. bcrypt costo 12; el rol y el estado del usuario se releen en cada petición.
 - **Asistente de IA de solo lectura**, con el tenant fijado por el servidor (el modelo nunca elige de qué empresa consulta) y defensas contra inyección de prompts.
-- Rate limiting en login, cabeceras de seguridad y CSP estricta, límite de tamaño de peticiones, errores sin detalles internos, auditoría de cambios.
+- Rate limiting por IP real (no falsificable con cabeceras) y por cuenta, cabeceras de seguridad, CSP estricta y anti-clickjacking en web y app, límite de tamaño de peticiones, errores sin detalles internos, auditoría de cambios.
 - CI con `gosec` (SAST), `govulncheck`, `npm audit` y pruebas con detector de condiciones de carrera.
 
 Modelo de amenazas (STRIDE), controles y limitaciones conocidas: [docs/security.md](docs/security.md).
@@ -125,7 +132,8 @@ Modelo de amenazas (STRIDE), controles y limitaciones conocidas: [docs/security.
 
 | Documento | Contenido |
 | --- | --- |
-| [Arquitectura](docs/architecture.md) | Módulos, flujo de una petición, modelo de datos, multiempresa, transacciones |
+| [Arquitectura](docs/architecture.md) | Módulos, flujo de una petición, principios SOLID aplicados, i18n, modelo de datos, multiempresa |
+| [Frontend](docs/frontend.md) | Patrones de React, sistema de diseño, seguridad en el cliente, accesibilidad, skills usados |
 | [API](docs/api.md) | Referencia de endpoints con ejemplos |
 | [Asistente de IA](docs/ai-assistant.md) | Cómo funciona, proveedores, cómo agregar herramientas |
 | [Seguridad](docs/security.md) | STRIDE, controles, limitaciones y hoja de ruta |
@@ -141,4 +149,4 @@ El repositorio está preparado para trabajar con Claude Code, Codex, Cursor u ot
 
 ## Autor
 
-**Luis Fernando Posada Cano**, desarrollador full stack. [github.com/lfposadac](https://github.com/lfposadac)
+**Luis Fernando Posada Cano**, Full Stack Engineer. [LinkedIn](https://www.linkedin.com/in/luis-fernando-posada-cano-202657168/) · [GitHub](https://github.com/lfposadac)

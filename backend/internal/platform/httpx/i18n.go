@@ -65,7 +65,9 @@ func PickLanguage(header string) string {
 	return best
 }
 
-var enMessages = map[string]string{
+// Catálogo de mensajes de error, no secretos: gosec lo marca por palabras como
+// "contraseña" o "credenciales".
+var enMessages = map[string]string{ // #nosec G101 -- textos de interfaz, sin credenciales
 	"JSON inválido":                                                         "invalid JSON",
 	"IVA inválido":                                                          "invalid VAT rate",
 	"SKU y nombre son obligatorios":                                         "SKU and name are required",
