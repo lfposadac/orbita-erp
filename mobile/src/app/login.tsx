@@ -8,6 +8,8 @@ import { author } from '@/lib/author'
 import { c, space } from '@/lib/theme'
 import { Button, ErrorText, Field } from '@/components/ui'
 import { Logo } from '@/components/icons'
+import { t } from '@/i18n'
+import { LangSwitch } from '@/i18n/react'
 
 type ServerState = 'waking' | 'up' | 'down'
 
@@ -42,30 +44,33 @@ export default function Login() {
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bgSidebar }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={[st.wrap, { paddingTop: insets.top + 32, paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
-        <View style={st.brand}>
+        <View style={[st.brand, { justifyContent: 'space-between' }]}>
+          <View style={st.brand}>
           <Logo size={44} />
           <Text style={st.brandName}>Órbita</Text>
+          </View>
+          <LangSwitch />
         </View>
         <Text style={st.hero}>
-          Vende, factura y cobra <Text style={{ color: c.pinkText }}>sin perder el hilo.</Text>
+          {t('Vende, factura y cobra')} <Text style={{ color: c.pink }}>{t('sin perder el hilo.')}</Text>
         </Text>
-        <Text style={st.lead}>ERP y CRM multiempresa: Go, PostgreSQL, React y React Native con Expo.</Text>
+        <Text style={st.lead}>{t('ERP y CRM multiempresa: Go, PostgreSQL, React y React Native con Expo.')}</Text>
 
         <View style={st.card}>
-          <Text style={st.cardTitle}>Entrar a la demo</Text>
+          <Text style={st.cardTitle}>{t('Entrar a la demo')}</Text>
           <ServerBanner state={server} />
           <ErrorText error={error} />
-          <Field label="Correo" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
-          <Field label="Contraseña" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" onSubmitEditing={submit} />
-          <Button label="Entrar" kind="primary" onPress={submit} busy={busy} />
-          <Text style={st.hint}>La demo se reinicia con datos de ejemplo cada vez que el servidor arranca. Puedes crear, convertir y facturar sin miedo.</Text>
+          <Field label={t('Correo')} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
+          <Field label={t('Contraseña')} value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" onSubmitEditing={submit} />
+          <Button label={t('Entrar')} kind="primary" onPress={submit} busy={busy} />
+          <Text style={st.hint}>{t('La demo se reinicia con datos de ejemplo cada vez que el servidor arranca. Puedes crear, convertir y facturar sin miedo.')}</Text>
         </View>
 
         <Link href="/autor" asChild>
           <Pressable style={st.author} accessibilityRole="link">
-            <Text style={st.authorSmall}>Desarrollado por</Text>
+            <Text style={st.authorSmall}>{t('Desarrollado por')}</Text>
             <Text style={st.authorName}>{author.name}</Text>
-            <Text style={st.authorSmall}>{author.title} · Ver perfil y contacto</Text>
+            <Text style={st.authorSmall}>{t('{title}, ver perfil y contacto', { title: author.title })}</Text>
           </Pressable>
         </Link>
       </ScrollView>
@@ -77,8 +82,8 @@ function ServerBanner({ state }: { state: ServerState }) {
   if (state === 'up') return null
   const text =
     state === 'waking'
-      ? 'Despertando el servidor gratuito… la primera visita puede tardar hasta un minuto.'
-      : 'El servidor no respondió. Revisa tu conexión e intenta de nuevo.'
+      ? t('Despertando el servidor gratuito… la primera visita puede tardar hasta un minuto.')
+      : t('El servidor no respondió. Revisa tu conexión e intenta de nuevo.')
   return (
     <View style={{ backgroundColor: state === 'waking' ? c.amberSoft : c.redSoft, padding: space.m, borderLeftWidth: 3, borderLeftColor: state === 'waking' ? c.amber : c.red }}>
       <Text style={{ color: state === 'waking' ? c.amber : c.red, fontWeight: '600', fontSize: 13 }}>{text}</Text>

@@ -12,10 +12,11 @@ orbita-erp/
 │   │   └── seed/           # genera la empresa demo desde la línea de comandos
 │   └── internal/
 │       ├── platform/       # piezas transversales, sin lógica de negocio
-│       │   ├── auth/       # bcrypt, JWT, roles, principal en el contexto
+│       │   ├── auth/       # bcrypt, access token JWT, roles, principal en el contexto
+│       │   ├── session/    # refresh tokens: emisión, rotación, reutilización, revocación
 │       │   ├── config/     # configuración por variables de entorno
 │       │   ├── database/   # pool pgx + migraciones SQL embebidas
-│       │   └── httpx/      # JSON, errores, validación, aislamiento multi-tenant, middleware
+│       │   └── httpx/      # JSON, errores (es/en), validación, aislamiento multi-tenant, middleware
 │       ├── demo/           # empresa demo, creada a través de la propia API en memoria
 │       ├── llm/            # cliente agnóstico para APIs compatibles con OpenAI
 │       ├── modules/        # un paquete por capacidad de negocio
@@ -30,11 +31,13 @@ orbita-erp/
 │   └── src/
 │       ├── app/            # rutas de Expo Router: (tabs), contacto/[id], documento/[id]…
 │       ├── components/     # UI nativa, iconos SVG, gráfico de ventas
-│       └── lib/            # cliente API, sesión (SecureStore / localStorage), autor
+│       ├── i18n/           # t(), catálogo inglés, selector de idioma
+│       └── lib/            # cliente API, tokens (SecureStore / sessionStorage), formato, autor
 ├── frontend/
 │   └── src/
-│       ├── lib/            # cliente API, sesión, formato, tipos
-│       ├── components/     # UI compartida (layout, modal, toasts, gráfico)
+│       ├── i18n/           # t(), catálogo inglés, proveedor y selector de idioma
+│       ├── lib/            # cliente API, tokens, sesión, formato, tipos, rutas diferidas
+│       ├── components/     # UI compartida (layout, modal, paginación, pestañas, paleta, gráfico)
 │       └── features/       # una carpeta por pantalla/dominio
 ├── docs/                   # esta documentación + ADRs + capturas
 ├── .claude/skills/         # skills para agentes de IA (ver docs/skills.md)
@@ -69,8 +72,9 @@ sequenceDiagram
   participant H as Handler del módulo
   participant DB as PostgreSQL
   C->>MW: POST /api/documents/{id}/convert (Bearer JWT)
-  MW->>MW: RequestID, RealIP, Recoverer, cabeceras, CORS, límite de cuerpo
-  MW->>MW: authenticate: valida firma, algoritmo, emisor y expiración
+  MW->>MW: RequestID, IP real (TRUST_PROXY), Recoverer, idioma, cabeceras, CORS, límite de cuerpo
+  MW->>MW: authenticate: valida firma, algoritmo, emisor, expiración y sid
+  MW->>DB: ¿la sesión (sid) sigue activa? (logout o reutilización la cierran)
   MW->>DB: SELECT role, active FROM users WHERE id=? AND tenant_id=?
   MW->>MW: writeGuard: el rol viewer no puede escribir
   MW->>H: contexto con Principal{UserID, TenantID, Role}
@@ -79,6 +83,25 @@ sequenceDiagram
   H->>DB: INSERT audit_log y COMMIT
   H-->>C: 201 + documento nuevo
 ```
+
+## Principios SOLID aplicados
+
+Se aplican donde reducen acoplamiento o facilitan probar, no como ceremonia. No hay capas «repositorio/servicio/controlador» en cada módulo: los handlers de CRUD simples hablan SQL directamente porque una capa más no aportaría nada (ver [ADR 0001](adr/0001-monolito-modular.md)).
+
+| Principio | Dónde | Cómo |
+| --- | --- | --- |
+| **S**: responsabilidad única | `platform/session` | `Manager` solo gestiona el ciclo de vida de las sesiones; `PGStore` solo persiste; `auth.Tokens` solo firma y valida JWT; el handler de `identity` solo traduce HTTP. En el cliente, `lib/tokens.ts` guarda tokens y `lib/api.ts` decide cuándo renovarlos. |
+| **O**: abierto/cerrado | `server.Module`, asistente, `httpx.Translate` | Un módulo nuevo implementa `Routes(chi.Router)` y se agrega a una lista; el servidor no cambia. El asistente recibe herramientas nuevas sin tocar el bucle de tool calling. Un mensaje de error nuevo se traduce agregando una entrada al catálogo. En el frontend, `Pager`, `Tabs` y `usePaged` sirven a cualquier lista. |
+| **L**: sustitución de Liskov | `session.Store`, `llm` | `PGStore` y el `memStore` de las pruebas son intercambiables y cumplen el mismo contrato (`InTx` confirma la revocación aunque la función devuelva `ErrReused`). Cualquier proveedor compatible con OpenAI sustituye a otro sin cambios. |
+| **I**: segregación de interfaces | `server.SessionChecker`, `identity.Sessions`, `identity.AccessIssuer` | Interfaces de uno a tres métodos definidas por quien las consume: el middleware de autenticación solo ve `Active`; `identity` solo ve `Start/Rotate/Revoke` e `Issue`. |
+| **D**: inversión de dependencias | `server.New` (raíz de composición) | Los módulos reciben interfaces; solo `server.New` elige las implementaciones concretas (PostgreSQL, JWT HS256, reloj real). `session.Manager` recibe `Store` y `Clock`, por eso sus reglas (rotación, reutilización, vencimientos) se prueban en milisegundos sin base de datos. |
+
+## Internacionalización
+
+- **Clientes (web y app):** el texto en español es la clave (patrón *msgid* de gettext) y `i18n/en.ts` tiene el inglés. Se detecta el idioma del navegador o del teléfono; la persona puede cambiarlo y la elección se recuerda. `npm run i18n:check` (parte de `npm run lint`) falla si algún `t('…')` no tiene traducción. Fechas y números usan `Intl` con `es-CO` o `en-US`; la moneda la define la empresa.
+- **API:** los mensajes se escriben en español y `httpx.Error` los traduce si `Accept-Language` pide inglés (lo indica `Content-Language`). `TestEveryUserMessageHasEnglish` recorre el código con `go/ast` y exige traducción para cada mensaje literal.
+- **Asistente:** responde en el idioma de la interfaz.
+- Los datos del negocio (nombres de productos, clientes, notas) no se traducen. Las etapas por defecto del pipeline sí, porque las crea el sistema.
 
 ## Multiempresa
 
@@ -163,9 +186,11 @@ Cada transición se ejecuta en una transacción que primero bloquea la fila del 
 
 ## Migraciones
 
-Son archivos SQL en `backend/internal/platform/database/migrations/`, embebidos en el binario con `go:embed`. Al arrancar, la API toma un *advisory lock* de PostgreSQL (para que varias réplicas no migren a la vez) y aplica en orden las que falten, cada una en su propia transacción. Para cambiar el esquema se agrega un archivo nuevo (`002_…sql`); nunca se edita uno ya aplicado.
+Son archivos SQL en `backend/internal/platform/database/migrations/`, embebidos en el binario con `go:embed`. Al arrancar, la API toma un *advisory lock* de PostgreSQL (para que varias réplicas no migren a la vez) y aplica en orden las que falten, cada una en su propia transacción. Para cambiar el esquema se agrega un archivo nuevo (`003_…sql`); nunca se edita uno ya aplicado.
 
 ## Frontend
+
+Detalle completo (patrones de React, sistema de diseño, seguridad en el cliente, accesibilidad): [frontend.md](frontend.md).
 
 - **Por funcionalidad:** cada pantalla vive en `src/features/<dominio>`; lo compartido en `components/` y `lib/`.
 - **Datos remotos con TanStack Query:** caché, deduplicación e invalidación por clave (`['documents']`, `['products']`…). El pipeline usa actualización optimista con reversión si la API falla.

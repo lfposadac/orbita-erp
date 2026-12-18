@@ -1,5 +1,6 @@
 import Svg, { Circle, Path, Rect } from 'react-native-svg'
 import { c } from '@/lib/theme'
+import { t } from '@/i18n'
 
 type P = { color: string; size?: number }
 const props = (color: string) => ({ fill: 'none', stroke: color, strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const })
@@ -12,7 +13,7 @@ export const IconMore = ({ color, size = 24 }: P) => (<Svg width={size} height={
 
 export function Logo({ size = 40 }: { size?: number }) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 32 32" accessibilityLabel="Órbita">
+    <Svg width={size} height={size} viewBox="0 0 32 32" accessibilityLabel={t('Órbita')}>
       <Rect x="3" y="7" width="22" height="22" fill={c.violet} />
       <Rect x="10" y="14" width="8" height="8" fill={c.bg} />
       <Rect x="23" y="3" width="6" height="6" fill={c.pink} />

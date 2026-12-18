@@ -1,3 +1,4 @@
+import { t } from '@/i18n'
 import { useState } from 'react'
 import { Platform, View } from 'react-native'
 import Svg, { Defs, Line, Pattern, Rect, Text as SvgText } from 'react-native-svg'
@@ -17,7 +18,7 @@ export function SalesBars({ data }: { data: MonthSales[] }) {
   const barW = Math.min(44, slot * 0.6)
   const label = data.map((d) => `${monthShort(d.month)} ${moneyShort(d.total)}`).join(', ')
   return (
-    <View onLayout={(e) => setW(e.nativeEvent.layout.width)} accessible accessibilityLabel={`Ventas por mes: ${label}`}>
+    <View onLayout={(e) => setW(e.nativeEvent.layout.width)} accessible accessibilityLabel={t('Ventas por mes. {summary}', { summary: label })}>
       <Svg width={w} height={H}>
         <Defs>
           <Pattern id="current" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
