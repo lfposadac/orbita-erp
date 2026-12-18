@@ -42,6 +42,8 @@ jobs:
           BASE_PATH: /orbita-erp/
           VITE_API_URL: ${{ env.API_URL }}
           VITE_DEMO: "true"
+          # Permite verla dentro de simuladores de teléfono y portafolios (ver docs/frontend.md).
+          VITE_ALLOW_EMBED: "true"
         run: |
           npm ci
           npm run build
@@ -54,6 +56,7 @@ jobs:
         env:
           EXPO_PUBLIC_API_URL: ${{ env.API_URL }}
           EXPO_BASE_URL: /orbita-erp/app
+          EXPO_PUBLIC_ALLOW_EMBED: "true"
         run: |
           npm ci
           npm run export:web
