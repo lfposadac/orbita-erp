@@ -5,13 +5,13 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#123b37",
+        "backgroundColor": "#0b0910",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -24,8 +24,8 @@
       "bundler": "metro",
       "name": "Órbita: ERP y CRM",
       "shortName": "Órbita",
-      "themeColor": "#123b37",
-      "backgroundColor": "#eef2ef"
+      "themeColor": "#0b0910",
+      "backgroundColor": "#0b0910"
     },
     "plugins": [
       "expo-router",
@@ -33,12 +33,12 @@
       "expo-secure-store"
     ],
     "scheme": "orbita",
-    "primaryColor": "#1d5a53",
+    "primaryColor": "#8b5cf6",
     "experiments": {
       "typedRoutes": true
     },
     "splash": {
-      "backgroundColor": "#123b37"
+      "backgroundColor": "#0b0910"
     }
   }
 }

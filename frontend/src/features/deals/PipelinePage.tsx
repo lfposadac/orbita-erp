@@ -6,7 +6,7 @@ import { useAuth } from '../../lib/auth'
 import { dateShort, moneyShort } from '../../lib/format'
 import type { Contact, Deal, Stage, User } from '../../lib/types'
 import { PageHead } from '../../components/Layout'
-import { ErrorBox, Field, Modal, useToast } from '../../components/ui'
+import { ErrorBox, Field, Modal, Skeleton, useToast } from '../../components/ui'
 import { IconPlus } from '../../components/icons'
 
 export default function PipelinePage() {
@@ -43,7 +43,7 @@ export default function PipelinePage() {
     },
   })
 
-  if (stages.isLoading || deals.isLoading) return <div className="loading">Cargando pipeline…</div>
+  if (stages.isLoading || deals.isLoading) return <div className="panel"><Skeleton rows={6} label="Cargando pipeline…" /></div>
   const error = stages.error ?? deals.error
   if (error) return <ErrorBox error={error} />
 
@@ -68,7 +68,7 @@ export default function PipelinePage() {
           return (
             <section
               key={s.id}
-              className={`column${over === s.id ? ' drop' : ''}`}
+              className={`column${s.is_won ? ' won' : s.is_lost ? ' lost' : ''}${over === s.id ? ' drop' : ''}`}
               aria-label={s.name}
               onDragOver={(e) => {
                 if (!can.write) return
@@ -94,6 +94,7 @@ export default function PipelinePage() {
                   key={d.id}
                   className="card"
                   draggable={can.write}
+                  aria-grabbed={dragId === d.id}
                   onDragStart={() => setDragId(d.id)}
                   onDragEnd={() => setDragId(null)}
                   onDoubleClick={() => can.write && setEditing(d)}
@@ -107,7 +108,7 @@ export default function PipelinePage() {
                     </div>
                   )}
                   <div className="meta">
-                    <strong style={{ color: 'var(--ink)' }}>{moneyShort(d.value)}</strong>
+                    <strong style={{ color: 'var(--text)' }}>{moneyShort(d.value)}</strong>
                     <span>{s.is_won || s.is_lost ? dateShort(d.closed_at) : dateShort(d.expected_close)}</span>
                   </div>
                 </article>

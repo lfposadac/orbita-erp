@@ -1,17 +1,21 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { api, IS_REMOTE_DEMO } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
+import { author } from '../../lib/author'
 import { ErrorBox, Field } from '../../components/ui'
 import { Logo } from '../../components/icons'
 
 function Side() {
   return (
     <aside className="auth-side">
-      <div className="brand">
-        <Logo /> Órbita
+      <div className="brand" style={{ padding: 0 }}>
+        <Logo /> <span translate="no">Órbita</span>
       </div>
-      <div>
-        <h1>Clientes, inventario y facturación en un solo lugar.</h1>
+      <div className="stack" style={{ gap: 22 }}>
+        <h1>
+          Vende, factura y cobra <em>sin perder el hilo.</em>
+        </h1>
         <ul>
           <li>Pipeline comercial con probabilidad de cierre</li>
           <li>Cotización, pedido y factura sin volver a digitar</li>
@@ -19,16 +23,54 @@ function Side() {
           <li>Un asistente que responde con tus datos, con el modelo de IA que elijas</li>
         </ul>
       </div>
-      <p className="small">Corre en tu propio servidor o en la nube, con tus datos bajo tu control.</p>
+      <p className="small muted">
+        Hecho por <Link to="/autor">{author.name}</Link>
+      </p>
     </aside>
   )
 }
 
+type ServerState = 'waking' | 'up' | 'down'
+
+/** En la demo pública el servidor gratuito duerme: se despierta en cuanto se abre la página. */
+function useServerWake(): ServerState {
+  const [state, setState] = useState<ServerState>(IS_REMOTE_DEMO ? 'waking' : 'up')
+  useEffect(() => {
+    if (!IS_REMOTE_DEMO) return
+    api
+      .wake()
+      .then(() => setState('up'))
+      .catch(() => setState('down'))
+  }, [])
+  return state
+}
+
+function ServerBanner({ state }: { state: ServerState }) {
+  if (state === 'up') return null
+  return (
+    <div className={`alert ${state === 'waking' ? 'warn' : ''}`} role="status" aria-live="polite">
+      {state === 'waking'
+        ? 'Despertando el servidor gratuito… la primera visita puede tardar hasta un minuto.'
+        : 'El servidor no respondió. Revisa tu conexión y recarga la página.'}
+    </div>
+  )
+}
+
+function AuthLayout({ children }: { children: ReactNode }) {
+  return (
+    <div className="auth">
+      <Side />
+      <main className="auth-form">{children}</main>
+    </div>
+  )
+}
+
 export function LoginPage() {
-  const { login } = useAuth()
+  const { login, logoutReason } = useAuth()
   const nav = useNavigate()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
+  const server = useServerWake()
+  const [email, setEmail] = useState(IS_REMOTE_DEMO ? 'demo@orbita.dev' : '')
+  const [password, setPassword] = useState(IS_REMOTE_DEMO ? 'demo-orbita-2026' : '')
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
 
@@ -47,32 +89,58 @@ export function LoginPage() {
   }
 
   return (
-    <div className="auth">
-      <Side />
-      <div className="auth-form">
-        <form onSubmit={submit}>
-          <h1>Iniciar sesión</h1>
-          <ErrorBox error={error} />
-          <Field label="Correo">
-            <input className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-          </Field>
-          <Field label="Contraseña">
-            <input className="input" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-          </Field>
-          <button className="btn primary" disabled={busy}>
-            {busy ? 'Entrando…' : 'Entrar'}
-          </button>
-          <p className="small muted">
-            ¿Tu empresa aún no usa Órbita? <Link to="/registro">Crear una cuenta</Link>
-          </p>
+    <AuthLayout>
+      <form onSubmit={submit} aria-labelledby="login-title">
+        <h1 id="login-title">Iniciar sesión</h1>
+        {logoutReason && <div className="alert info">{logoutReason}</div>}
+        <ServerBanner state={server} />
+        <ErrorBox error={error} />
+        <Field label="Correo">
+          <input className="input" type="email" name="email" autoComplete="username" spellCheck={false} required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Field>
+        <Field label="Contraseña">
+          <input className="input" type="password" name="password" autoComplete="current-password" required maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+        <button className="btn primary" disabled={busy} style={{ justifyContent: 'center', padding: '11px 16px' }}>
+          {busy ? 'Entrando…' : 'Entrar'}
+        </button>
+        {IS_REMOTE_DEMO ? (
           <p className="demo-hint">
-            Demo: <strong>demo@orbita.dev</strong> / <strong>demo-orbita-2026</strong>
+            Demo pública: los datos son de ejemplo y se recrean cada vez que el servidor arranca. Prueba convertir una cotización en pedido y facturarla.
           </p>
-        </form>
-      </div>
-    </div>
+        ) : (
+          <>
+            <p className="small muted">
+              ¿Tu empresa aún no usa Órbita? <Link to="/registro">Crear una cuenta</Link>
+            </p>
+            <p className="demo-hint">
+              Demo: <strong>demo@orbita.dev</strong> / <strong>demo-orbita-2026</strong>
+            </p>
+          </>
+        )}
+      </form>
+    </AuthLayout>
   )
 }
+
+/**
+ * Fuerza de la contraseña (orientativa). El servidor exige 10–72 caracteres;
+ * aquí se premia la longitud y la variedad y se castigan patrones obvios.
+ */
+function passwordScore(pw: string, context: string[]): number {
+  if (pw.length < 10) return 0
+  let score = 1
+  if (pw.length >= 14) score++
+  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(pw)).length
+  if (classes >= 3) score++
+  if (pw.length >= 18 || (classes === 4 && pw.length >= 12)) score++
+  const lower = pw.toLowerCase()
+  const weak = ['password', 'contraseña', 'qwerty', '123456', 'abcdef', 'orbita', ...context.filter((c) => c.length >= 3).map((c) => c.toLowerCase())]
+  if (weak.some((w) => lower.includes(w)) || /(.)\1{3,}/.test(pw)) score = Math.min(score, 1)
+  return score
+}
+
+const scoreLabel = ['Muy corta', 'Débil', 'Aceptable', 'Buena', 'Fuerte']
 
 export function SignupPage() {
   const { signup } = useAuth()
@@ -81,9 +149,14 @@ export function SignupPage() {
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value })
+  const score = passwordScore(form.password, [form.company, form.name, form.email.split('@')[0] ?? ''])
 
   async function submit(e: FormEvent) {
     e.preventDefault()
+    if (score < 2) {
+      setError(new Error('Elige una contraseña más fuerte: al menos 10 caracteres, sin tu nombre ni el de la empresa.'))
+      return
+    }
     setBusy(true)
     setError(null)
     try {
@@ -97,32 +170,34 @@ export function SignupPage() {
   }
 
   return (
-    <div className="auth">
-      <Side />
-      <div className="auth-form">
-        <form onSubmit={submit}>
-          <h1>Crear cuenta</h1>
-          <ErrorBox error={error} />
-          <Field label="Empresa">
-            <input className="input" required value={form.company} onChange={set('company')} autoComplete="organization" />
-          </Field>
-          <Field label="Tu nombre">
-            <input className="input" required value={form.name} onChange={set('name')} autoComplete="name" />
-          </Field>
-          <Field label="Correo">
-            <input className="input" type="email" required value={form.email} onChange={set('email')} autoComplete="email" />
-          </Field>
-          <Field label="Contraseña" hint="Mínimo 10 caracteres.">
-            <input className="input" type="password" required minLength={10} maxLength={72} value={form.password} onChange={set('password')} autoComplete="new-password" />
-          </Field>
-          <button className="btn primary" disabled={busy}>
-            {busy ? 'Creando…' : 'Crear cuenta'}
-          </button>
-          <p className="small muted">
-            ¿Ya tienes cuenta? <Link to="/">Inicia sesión</Link>
-          </p>
-        </form>
-      </div>
-    </div>
+    <AuthLayout>
+      <form onSubmit={submit} aria-labelledby="signup-title">
+        <h1 id="signup-title">Crear cuenta</h1>
+        <ErrorBox error={error} />
+        <Field label="Empresa">
+          <input className="input" name="organization" required maxLength={120} value={form.company} onChange={set('company')} autoComplete="organization" />
+        </Field>
+        <Field label="Tu nombre">
+          <input className="input" name="name" required maxLength={120} value={form.name} onChange={set('name')} autoComplete="name" />
+        </Field>
+        <Field label="Correo">
+          <input className="input" type="email" name="email" required maxLength={254} spellCheck={false} value={form.email} onChange={set('email')} autoComplete="email" />
+        </Field>
+        <Field label="Contraseña" hint={form.password ? `Fuerza: ${scoreLabel[score]}` : 'Mínimo 10 caracteres. Una frase larga es mejor que símbolos raros.'}>
+          <input className="input" type="password" name="new-password" required minLength={10} maxLength={72} value={form.password} onChange={set('password')} autoComplete="new-password" aria-describedby="strength" />
+        </Field>
+        <div className="strength" id="strength" aria-hidden="true">
+          {[1, 2, 3, 4].map((i) => (
+            <span key={i} className={score >= i ? 'on' : ''} />
+          ))}
+        </div>
+        <button className="btn primary" disabled={busy} style={{ justifyContent: 'center', padding: '11px 16px' }}>
+          {busy ? 'Creando…' : 'Crear cuenta'}
+        </button>
+        <p className="small muted">
+          ¿Ya tienes cuenta? <Link to="/">Inicia sesión</Link>
+        </p>
+      </form>
+    </AuthLayout>
   )
 }

@@ -40,13 +40,15 @@ export default function Login() {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.brandStrong }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bgSidebar }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={[st.wrap, { paddingTop: insets.top + 32, paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
         <View style={st.brand}>
           <Logo size={44} />
           <Text style={st.brandName}>Órbita</Text>
         </View>
-        <Text style={st.hero}>Clientes, inventario y facturación en un solo lugar.</Text>
+        <Text style={st.hero}>
+          Vende, factura y cobra <Text style={{ color: c.pinkText }}>sin perder el hilo.</Text>
+        </Text>
         <Text style={st.lead}>ERP y CRM multiempresa: Go, PostgreSQL, React y React Native con Expo.</Text>
 
         <View style={st.card}>
@@ -78,7 +80,7 @@ function ServerBanner({ state }: { state: ServerState }) {
       ? 'Despertando el servidor gratuito… la primera visita puede tardar hasta un minuto.'
       : 'El servidor no respondió. Revisa tu conexión e intenta de nuevo.'
   return (
-    <View style={{ backgroundColor: state === 'waking' ? c.amberSoft : c.redSoft, padding: space.m, borderRadius: 6 }}>
+    <View style={{ backgroundColor: state === 'waking' ? c.amberSoft : c.redSoft, padding: space.m, borderLeftWidth: 3, borderLeftColor: state === 'waking' ? c.amber : c.red }}>
       <Text style={{ color: state === 'waking' ? c.amber : c.red, fontWeight: '600', fontSize: 13 }}>{text}</Text>
     </View>
   )
@@ -89,11 +91,11 @@ const st = StyleSheet.create({
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   brandName: { color: '#fff', fontSize: 22, fontWeight: '700' },
   hero: { color: '#fff', fontSize: 30, fontWeight: '700', letterSpacing: -0.5, lineHeight: 36 },
-  lead: { color: c.brandInk, fontSize: 15, lineHeight: 21 },
-  card: { backgroundColor: c.surface, borderRadius: 14, padding: space.xl, gap: space.m, marginTop: space.s },
+  lead: { color: c.ink2, fontSize: 15, lineHeight: 21 },
+  card: { backgroundColor: c.surface, borderWidth: 1, borderColor: c.line, borderTopWidth: 2, borderTopColor: c.pink, padding: space.xl, gap: space.m, marginTop: space.s },
   cardTitle: { fontSize: 20, fontWeight: '700', color: c.ink },
   hint: { color: c.muted, fontSize: 12, lineHeight: 17 },
   author: { alignItems: 'center', paddingVertical: space.m, gap: 2 },
-  authorSmall: { color: c.brandInk, fontSize: 12 },
+  authorSmall: { color: c.muted, fontSize: 12 },
   authorName: { color: '#fff', fontSize: 16, fontWeight: '700' },
 })

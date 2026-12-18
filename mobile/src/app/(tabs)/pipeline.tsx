@@ -61,8 +61,8 @@ export default function Pipeline() {
       </Card>
 
       <Modal visible={!!moving} transparent animationType="fade" onRequestClose={() => setMoving(null)}>
-        <Pressable style={{ flex: 1, backgroundColor: 'rgba(23,32,30,.45)', justifyContent: 'flex-end' }} onPress={() => setMoving(null)}>
-          <Pressable style={{ backgroundColor: c.surface, padding: space.xl, gap: space.s, borderTopLeftRadius: 16, borderTopRightRadius: 16, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
+        <Pressable style={{ flex: 1, backgroundColor: 'rgba(7,6,10,.72)', justifyContent: 'flex-end' }} onPress={() => setMoving(null)}>
+          <Pressable style={{ backgroundColor: c.surface, padding: space.xl, gap: space.s, borderTopWidth: 2, borderTopColor: c.pink, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
             <Text style={s.h2}>Mover “{moving?.title}”</Text>
             <ErrorText error={move.error} />
             {stages.data.map((st) => (

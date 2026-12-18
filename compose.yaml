@@ -31,6 +31,8 @@ services:
     environment:
       DATABASE_URL: postgres://orbita:${POSTGRES_PASSWORD}@db:5432/orbita?sslmode=disable
       TZ: ${TZ:-America/Bogota}
+      # la API solo es alcanzable a través de nginx, que agrega la IP real al final de X-Forwarded-For
+      TRUST_PROXY: "true"
     depends_on:
       db:
         condition: service_healthy

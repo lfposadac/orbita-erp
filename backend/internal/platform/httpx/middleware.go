@@ -1,7 +1,6 @@
 package httpx
 
 import (
-	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -92,13 +91,26 @@ func (l *RateLimiter) Allow(key string) bool {
 	return true
 }
 
+// Count devuelve cuántos eventos tiene la clave dentro de la ventana, sin registrar uno nuevo.
+func (l *RateLimiter) Count(key string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	cut := time.Now().Add(-l.window)
+	n := 0
+	for _, t := range l.hits[key] {
+		if t.After(cut) {
+			n++
+		}
+	}
+	return n
+}
+
+// Max es el límite de eventos por ventana.
+func (l *RateLimiter) Max() int { return l.max }
+
 func (l *RateLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			ip = r.RemoteAddr
-		}
-		if !l.Allow(ip) {
+		if !l.Allow(IP(r)) {
 			Error(w, http.StatusTooManyRequests, "demasiados intentos, espera unos minutos")
 			return
 		}

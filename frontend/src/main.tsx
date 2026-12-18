@@ -1,68 +1,79 @@
-import { StrictMode, Suspense, lazy } from 'react'
+import { StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider, useAuth } from './lib/auth'
 import { ApiError } from './lib/api'
 import { setCurrency } from './lib/format'
-import { ToastProvider } from './components/ui'
+import { pages } from './lib/routes'
+import { Skeleton, ToastProvider } from './components/ui'
 import { Layout } from './components/Layout'
 import { LoginPage, SignupPage } from './features/auth/AuthPages'
 import { DashboardPage } from './features/dashboard/DashboardPage'
 import './styles.css'
 
-// Las pantallas menos frecuentes se cargan bajo demanda para aligerar el bundle inicial.
-const ContactsPage = lazy(() => import('./features/contacts/ContactsPage'))
-const ContactDetailPage = lazy(() => import('./features/contacts/ContactDetailPage'))
-const PipelinePage = lazy(() => import('./features/deals/PipelinePage'))
-const ActivitiesPage = lazy(() => import('./features/activities/ActivitiesPage'))
-const ProductsPage = lazy(() => import('./features/products/ProductsPage'))
-const DocumentsPage = lazy(() => import('./features/sales/DocumentsPage'))
-const DocumentEditorPage = lazy(() => import('./features/sales/DocumentEditorPage'))
-const DocumentDetailPage = lazy(() => import('./features/sales/DocumentDetailPage'))
-const AssistantPage = lazy(() => import('./features/assistant/AssistantPage'))
-const SettingsPage = lazy(() => import('./features/settings/SettingsPage'))
+// Anti-clickjacking en hosting estático (GitHub Pages no permite enviar
+// X-Frame-Options ni frame-ancestors): si alguien incrusta la app en un iframe,
+// la app se niega a mostrarse y sale del marco.
+if (window.top !== window.self) {
+  document.body.textContent = 'Órbita no se puede mostrar dentro de otro sitio.'
+  try {
+    window.top!.location.href = window.location.href
+  } catch {
+    /* el sitio que nos enmarca bloqueó la navegación: igual no mostramos nada */
+  }
+  throw new Error('Carga dentro de un iframe bloqueada')
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
       refetchOnWindowFocus: false,
-      retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
+      retry: (count, err) => !(err instanceof ApiError && err.status > 0 && err.status < 500) && count < 2,
     },
   },
 })
 
+const AuthorPage = pages.author
+
+/** La app Expo se publica en /app/; si GitHub Pages cae en el 404 de la SPA, se redirige allá. */
+function ExpoAppRedirect() {
+  window.location.replace(`${import.meta.env.BASE_URL}app/`)
+  return null
+}
+
 function Routed() {
   const { me, loading } = useAuth()
-  if (loading) return <div className="loading">Cargando…</div>
-  if (!me) {
-    return (
-      <Routes>
-        <Route path="/registro" element={<SignupPage />} />
-        <Route path="*" element={<LoginPage />} />
-      </Routes>
-    )
-  }
-  setCurrency(me.currency)
+  if (loading) return <Skeleton rows={6} label="Recuperando tu sesión…" />
+  if (me) setCurrency(me.currency)
   return (
-    <Suspense fallback={<div className="loading">Cargando…</div>}>
+    <Suspense fallback={<Skeleton rows={6} />}>
       <Routes>
-        <Route element={<Layout />}>
-          <Route index element={<DashboardPage />} />
-          <Route path="contactos" element={<ContactsPage />} />
-          <Route path="contactos/:id" element={<ContactDetailPage />} />
-          <Route path="pipeline" element={<PipelinePage />} />
-          <Route path="actividades" element={<ActivitiesPage />} />
-          <Route path="productos" element={<ProductsPage />} />
-          <Route path="ventas" element={<DocumentsPage />} />
-          <Route path="ventas/nueva" element={<DocumentEditorPage />} />
-          <Route path="ventas/:id" element={<DocumentDetailPage />} />
-          <Route path="ventas/:id/editar" element={<DocumentEditorPage />} />
-          <Route path="asistente" element={<AssistantPage />} />
-          <Route path="ajustes" element={<SettingsPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
+        <Route path="autor" element={<AuthorPage />} />
+        <Route path="app/*" element={<ExpoAppRedirect />} />
+        {!me ? (
+          <>
+            <Route path="registro" element={<SignupPage />} />
+            <Route path="*" element={<LoginPage />} />
+          </>
+        ) : (
+          <Route element={<Layout />}>
+            <Route index element={<DashboardPage />} />
+            <Route path="contactos" element={<pages.contacts />} />
+            <Route path="contactos/:id" element={<pages.contactDetail />} />
+            <Route path="pipeline" element={<pages.pipeline />} />
+            <Route path="actividades" element={<pages.activities />} />
+            <Route path="productos" element={<pages.products />} />
+            <Route path="ventas" element={<pages.documents />} />
+            <Route path="ventas/nueva" element={<pages.documentEditor />} />
+            <Route path="ventas/:id" element={<pages.documentDetail />} />
+            <Route path="ventas/:id/editar" element={<pages.documentEditor />} />
+            <Route path="asistente" element={<pages.assistant />} />
+            <Route path="ajustes" element={<pages.settings />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        )}
       </Routes>
     </Suspense>
   )
@@ -71,7 +82,7 @@ function Routed() {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
         <AuthProvider>
           <ToastProvider>
             <Routed />

@@ -95,10 +95,10 @@ function Kpi(props: { label: string; value: string; hint: string; warn?: boolean
 }
 
 const st = StyleSheet.create({
-  big: { fontSize: 42, fontWeight: '700', color: c.brandStrong, letterSpacing: -1 },
+  big: { fontSize: 44, fontWeight: '800', color: c.pinkText, letterSpacing: -1.5 },
   kpis: { flexDirection: 'row', flexWrap: 'wrap', borderTopWidth: 1, borderTopColor: c.lineSoft },
   kpi: { width: '50%', minWidth: 150, flexGrow: 1, padding: space.l, borderColor: c.lineSoft, borderRightWidth: 1, borderBottomWidth: 1, gap: 2 },
   kpiValue: { fontSize: 20, fontWeight: '700', color: c.ink },
-  track: { height: 8, backgroundColor: c.lineSoft, borderRadius: 4, overflow: 'hidden' },
-  fill: { height: '100%', backgroundColor: c.brand, borderRadius: 4 },
+  track: { height: 8, backgroundColor: c.surface3, overflow: 'hidden' },
+  fill: { height: '100%', backgroundColor: c.violet },
 })

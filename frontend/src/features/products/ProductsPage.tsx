@@ -1,21 +1,24 @@
-import { useState, type FormEvent } from 'react'
+import { useDeferredValue, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, qs } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { dateTime, money, num, pct } from '../../lib/format'
 import type { Product, StockMovement } from '../../lib/types'
 import { PageHead } from '../../components/Layout'
-import { Empty, ErrorBox, Field, Modal, Segmented, useDebounced, useToast } from '../../components/ui'
+import { Empty, ErrorBox, Field, Modal, Segmented, Skeleton, useToast } from '../../components/ui'
 import { IconPlus } from '../../components/icons'
 
 type Dialog = { type: 'edit'; product?: Product } | { type: 'adjust'; product: Product } | { type: 'kardex'; product: Product } | null
 
 export default function ProductsPage() {
   const { can, me } = useAuth()
-  const [q, setQ] = useState('')
-  const [low, setLow] = useState<'all' | 'low'>('all')
+  const [params, setParams] = useSearchParams()
+  const q = params.get('q') ?? ''
+  const low = (params.get('stock') === 'low' ? 'low' : 'all') as 'all' | 'low'
+  const setParam = (k: string, v: string) => setParams((p) => { if (v) p.set(k, v); else p.delete(k); return p }, { replace: true })
   const [dialog, setDialog] = useState<Dialog>(null)
-  const search = useDebounced(q)
+  const search = useDeferredValue(q.trim())
   const { data, error, isLoading } = useQuery({
     queryKey: ['products', search, low],
     queryFn: () => api.get<Product[]>('/products' + qs({ q: search, low: low === 'low' ? 1 : undefined, limit: 200 })),
@@ -31,13 +34,13 @@ export default function ProductsPage() {
         )}
       </PageHead>
       <div className="toolbar">
-        <input className="input search" placeholder="Buscar por nombre o SKU" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar productos" />
-        <Segmented label="Filtro de stock" value={low} onChange={setLow} options={[{ value: 'all', label: 'Todos' }, { value: 'low', label: 'Por reponer' }]} />
+        <input className="input search" placeholder="Nombre o SKU…" value={q} onChange={(e) => setParam('q', e.target.value)} aria-label="Buscar productos" type="search" autoComplete="off" spellCheck={false} />
+        <Segmented label="Filtro de stock" value={low} onChange={(v) => setParam('stock', v === 'low' ? 'low' : '')} options={[{ value: 'all', label: 'Todos' }, { value: 'low', label: 'Por reponer' }]} />
       </div>
       <ErrorBox error={error} />
       <div className="table-wrap">
         {isLoading ? (
-          <div className="loading">Cargando…</div>
+          <Skeleton />
         ) : !data?.length ? (
           <Empty title={low === 'low' ? 'Nada por reponer' : 'Sin productos'}>{low === 'low' ? 'Todo está sobre el stock mínimo.' : 'Crea tu catálogo para empezar a cotizar.'}</Empty>
         ) : (
@@ -57,7 +60,7 @@ export default function ProductsPage() {
                 <tr key={p.id} style={{ opacity: p.active ? 1 : 0.55 }}>
                   <td>
                     <div className="cell-main">{p.name}</div>
-                    <div className="cell-sub">
+                    <div className="cell-sub mono">
                       {p.sku}
                       {!p.active && ', inactivo'}
                     </div>
@@ -252,7 +255,7 @@ function Kardex(props: { product: Product; onClose: () => void }) {
     <Modal open onClose={props.onClose} title={`Movimientos de ${props.product.sku}`} wide>
       <ErrorBox error={error} />
       {isLoading ? (
-        <div className="loading">Cargando…</div>
+        <Skeleton rows={4} />
       ) : (
         <table>
           <thead>
