@@ -53,8 +53,8 @@ Para activar el asistente con un modelo local y gratuito:
 
 ```bash
 docker compose --profile ai up -d
-docker compose exec ollama ollama pull qwen2.5:7b
-# en .env: AI_BASE_URL=http://ollama:11434/v1 y AI_MODEL=qwen2.5:7b
+docker compose exec ollama ollama pull llama3.2:3b
+# en .env: AI_BASE_URL=http://ollama:11434/v1 y AI_MODEL=llama3.2:3b
 docker compose up -d api
 ```
 

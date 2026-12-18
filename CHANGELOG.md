@@ -4,6 +4,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Corregido
+- nginx enviaba sin cabeceras de seguridad las páginas del SPA (un `add_header` por location anulaba los heredados).
+- nginx respondía 502 al recrear el contenedor de la API (resolvía su IP solo al arrancar).
+- `docker compose run --rm api /seed` iniciaba la API en vez del seed.
+
+### Verificado
+- Stack completo en Docker (PostgreSQL, API distroless, nginx) y asistente con Ollama 0.12 + `llama3.2:3b`.
+
 ## [0.1.0] - 2026-12-18
 
 Primera versión.

@@ -2,7 +2,7 @@
 
 ## Requisitos
 
-- Un servidor Linux con Docker y Docker Compose v2 (2 vCPU y 2 GB de RAM sobran para una pyme; con Ollama local, 8 GB o más).
+- Un servidor Linux con Docker y Docker Compose v2 (2 vCPU y 2 GB de RAM sobran para una pyme; con Ollama local, 8 GB o más y, si es posible, GPU).
 - Un dominio apuntando al servidor, si se expone a internet.
 
 ## Primera instalación

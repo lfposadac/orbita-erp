@@ -74,7 +74,7 @@ export default function AssistantPage() {
           <pre className="small" style={{ background: 'var(--canvas)', padding: 12, borderRadius: 6, overflowX: 'auto' }}>
             {`# Local y gratis, con Ollama
 AI_BASE_URL=http://ollama:11434/v1
-AI_MODEL=qwen2.5:7b
+AI_MODEL=llama3.2:3b
 
 # O cualquier proveedor en la nube
 AI_BASE_URL=https://api.openai.com/v1

@@ -45,20 +45,29 @@ Todas reutilizan las mismas consultas del tablero (`internal/modules/reports`), 
 
 | Proveedor | `AI_BASE_URL` | `AI_MODEL` (ejemplo) | Costo |
 | --- | --- | --- | --- |
-| Ollama (local) | `http://ollama:11434/v1` | `qwen2.5:7b`, `llama3.1:8b` | Gratis; necesita ~8 GB de RAM |
+| Ollama (local) | `http://ollama:11434/v1` | `llama3.2:3b` (probado); un modelo de 7B o más con tool calling dará mejores respuestas | Gratis; 4–8 GB de RAM, mucho más rápido con GPU |
 | OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` | Por uso |
 | Groq | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` | Capa gratuita |
 | OpenRouter | `https://openrouter.ai/api/v1` | cualquiera del catálogo | Por uso |
 | DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` | Por uso |
 
-`AI_API_KEY` se envía como `Bearer` si está definida (Ollama no la necesita). El modelo debe soportar *tool calling*; los modelos pequeños sin esa capacidad responden sin consultar datos.
+`AI_API_KEY` se envía como `Bearer` si está definida (Ollama no la necesita).
+
+El modelo debe soportar *tool calling* de forma confiable. Probado con Ollama 0.12 en CPU:
+
+| Modelo | Resultado |
+| --- | --- |
+| `llama3.2:3b` | Llama las herramientas y responde con los datos correctos |
+| `qwen2.5:3b`, `qwen2.5:1.5b` | Responden sin consultar datos (piden información al usuario) |
+
+En CPU sin GPU una respuesta puede tardar más de un minuto; si se queda corta, sube `AI_TIMEOUT` (y `proxy_read_timeout` en `frontend/nginx.conf`) o usa un proveedor en la nube.
 
 Con Ollama en el mismo `compose.yaml`:
 
 ```bash
 docker compose --profile ai up -d
-docker compose exec ollama ollama pull qwen2.5:7b
-# .env → AI_BASE_URL=http://ollama:11434/v1  AI_MODEL=qwen2.5:7b
+docker compose exec ollama ollama pull llama3.2:3b
+# .env → AI_BASE_URL=http://ollama:11434/v1  AI_MODEL=llama3.2:3b
 docker compose up -d api
 ```
 
