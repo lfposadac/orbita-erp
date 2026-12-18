@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import { api } from '../../lib/api'
 import { PageHead } from '../../components/Layout'
+import { SafeMarkdown } from '../../components/SafeMarkdown'
 
 interface Msg {
   role: 'user' | 'assistant'
@@ -71,7 +70,7 @@ export default function AssistantPage() {
             Órbita funciona con cualquier modelo compatible con la API de OpenAI. Para activarlo, define estas variables en el servidor y
             reinícialo:
           </p>
-          <pre className="small" style={{ background: 'var(--canvas)', padding: 12, borderRadius: 6, overflowX: 'auto' }}>
+          <pre className="small" style={{ background: 'var(--bg)', border: '1px solid var(--line)', padding: 12, overflowX: 'auto' }}>
             {`# Local y gratis, con Ollama
 AI_BASE_URL=http://ollama:11434/v1
 AI_MODEL=llama3.2:3b
@@ -106,7 +105,7 @@ AI_MODEL=gpt-4o-mini`}
           )}
           {messages.map((m, i) => (
             <div key={i} className={`msg ${m.role}`}>
-              {m.role === 'assistant' ? <Markdown remarkPlugins={[remarkGfm]}>{m.content}</Markdown> : m.content}
+              {m.role === 'assistant' ? <SafeMarkdown>{m.content}</SafeMarkdown> : m.content}
               {m.steps && m.steps.length > 0 && (
                 <div className="steps">Consultó: {[...new Set(m.steps.map((s) => toolLabel[s.tool] ?? s.tool))].join(', ')}</div>
               )}
@@ -115,7 +114,7 @@ AI_MODEL=gpt-4o-mini`}
           {chat.isPending && <div className="msg assistant muted">Consultando tus datos…</div>}
         </div>
         <form className="chat-form" onSubmit={submit}>
-          <input className="input" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Escribe tu pregunta" aria-label="Pregunta para el asistente" maxLength={4000} />
+          <input className="input" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Escribe tu pregunta…" aria-label="Pregunta para el asistente" maxLength={4000} />
           <button className="btn primary" disabled={chat.isPending || !input.trim()}>
             Preguntar
           </button>

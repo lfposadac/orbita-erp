@@ -14,9 +14,11 @@ export default function TabsLayout() {
         headerStyle: { backgroundColor: c.brandStrong },
         headerTintColor: '#fff',
         headerTitleStyle: { fontWeight: '700' },
-        tabBarActiveTintColor: c.brand,
+        headerShadowVisible: false,
+        tabBarActiveTintColor: c.pink,
         tabBarInactiveTintColor: c.muted,
-        tabBarStyle: { backgroundColor: c.surface, borderTopColor: c.line },
+        tabBarStyle: { backgroundColor: c.bgSidebar, borderTopColor: c.line },
+        sceneStyle: { backgroundColor: c.bg },
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Inicio', headerTitle: me.company, tabBarIcon: ({ color }) => <IconHome color={String(color)} /> }} />

@@ -6,7 +6,7 @@ import { useAuth } from '../../lib/auth'
 import { date, docKindLabel, money, moneyShort } from '../../lib/format'
 import type { Activity, Contact, Deal, SalesDocument, Stage } from '../../lib/types'
 import { PageHead } from '../../components/Layout'
-import { ErrorBox, StatusBadge, useToast } from '../../components/ui'
+import { ErrorBox, StatusBadge, useToast, Skeleton } from '../../components/ui'
 import { ContactForm } from './ContactForm'
 import { ActivityForm } from '../activities/ActivityForm'
 import { ActivityList } from '../activities/ActivitiesPage'
@@ -41,7 +41,7 @@ export default function ContactDetailPage() {
     onError: (e) => toast(e.message, 'error'),
   })
 
-  if (contact.isLoading) return <div className="loading">Cargando…</div>
+  if (contact.isLoading) return <Skeleton />
   if (contact.error || !contact.data) return <ErrorBox error={contact.error} />
   const c = contact.data
   const stageName = new Map(stages.data?.map((s) => [s.id, s]) ?? [])

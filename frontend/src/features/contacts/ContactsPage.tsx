@@ -1,21 +1,25 @@
-import { useState } from 'react'
+import { useDeferredValue, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { api, qs } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import type { Contact } from '../../lib/types'
 import { PageHead } from '../../components/Layout'
-import { Empty, ErrorBox, Segmented, useDebounced } from '../../components/ui'
+import { Empty, ErrorBox, Segmented, Skeleton } from '../../components/ui'
 import { IconPlus } from '../../components/icons'
 import { ContactForm } from './ContactForm'
 
 export default function ContactsPage() {
   const { can } = useAuth()
   const nav = useNavigate()
-  const [q, setQ] = useState('')
-  const [kind, setKind] = useState<'' | 'company' | 'person'>('')
+  // Filtros en la URL: se pueden compartir, recargar y volver atrás sin perderlos.
+  const [params, setParams] = useSearchParams()
+  const q = params.get('q') ?? ''
+  const kind = (params.get('kind') ?? '') as '' | 'company' | 'person'
+  const setParam = (k: string, v: string) => setParams((p) => { if (v) p.set(k, v); else p.delete(k); return p }, { replace: true })
   const [creating, setCreating] = useState(false)
-  const search = useDebounced(q)
+  // La tabla se actualiza con el valor diferido: escribir nunca se traba.
+  const search = useDeferredValue(q.trim())
   const { data, error, isLoading } = useQuery({
     queryKey: ['contacts', search, kind],
     queryFn: () => api.get<Contact[]>('/contacts' + qs({ q: search, kind, limit: 200 })),
@@ -31,11 +35,11 @@ export default function ContactsPage() {
         )}
       </PageHead>
       <div className="toolbar">
-        <input className="input search" placeholder="Buscar por nombre, NIT, correo o ciudad" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar contactos" />
+        <input className="input search" placeholder="Nombre, NIT, correo o ciudad…" value={q} onChange={(e) => setParam('q', e.target.value)} aria-label="Buscar contactos" type="search" autoComplete="off" spellCheck={false} />
         <Segmented
           label="Tipo de contacto"
           value={kind}
-          onChange={setKind}
+          onChange={(v) => setParam('kind', v)}
           options={[
             { value: '', label: 'Todos' },
             { value: 'company', label: 'Empresas' },
@@ -46,7 +50,7 @@ export default function ContactsPage() {
       <ErrorBox error={error} />
       <div className="table-wrap">
         {isLoading ? (
-          <div className="loading">Cargando…</div>
+          <Skeleton />
         ) : !data?.length ? (
           <Empty title={search ? 'Sin resultados' : 'Aún no tienes contactos'}>
             {search ? 'Prueba con otra búsqueda.' : 'Crea el primero para empezar a registrar negocios y ventas.'}

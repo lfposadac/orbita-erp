@@ -2,6 +2,8 @@
 package identity
 
 import (
+	"time"
+
 	"github.com/go-chi/chi/v5"
 
 	"orbita/internal/platform/auth"
@@ -12,10 +14,19 @@ type Handler struct {
 	httpx.Base
 	tokens      *auth.Tokens
 	allowSignup bool
+	// failures cuenta contraseñas erróneas por cuenta: frena la fuerza bruta
+	// distribuida (muchas IP contra un mismo correo), que el límite por IP no ve.
+	failures *httpx.RateLimiter
 }
 
+// maxFailuresPerAccount es alto a propósito: frena la fuerza bruta (80 intentos
+// por hora en vez de miles) sin que un tercero pueda bloquear fácilmente a un
+// usuario legítimo con unos pocos intentos fallidos.
+const maxFailuresPerAccount = 20
+
 func New(base httpx.Base, tokens *auth.Tokens, allowSignup bool) *Handler {
-	return &Handler{Base: base, tokens: tokens, allowSignup: allowSignup}
+	return &Handler{Base: base, tokens: tokens, allowSignup: allowSignup,
+		failures: httpx.NewRateLimiter(maxFailuresPerAccount, 15*time.Minute)}
 }
 
 // PublicRoutes no requieren sesión (el servidor les aplica rate limiting).

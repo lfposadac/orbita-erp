@@ -6,7 +6,7 @@ import { useAuth } from '../../lib/auth'
 import { money } from '../../lib/format'
 import type { Contact, Product, SalesDocument } from '../../lib/types'
 import { PageHead } from '../../components/Layout'
-import { ErrorBox, Field, Segmented, useToast } from '../../components/ui'
+import { ErrorBox, Field, Segmented, useToast, Skeleton } from '../../components/ui'
 
 interface LineDraft {
   key: number
@@ -32,7 +32,7 @@ function lineTotals(l: LineDraft) {
 export default function DocumentEditorPage() {
   const { id } = useParams()
   const existing = useQuery({ queryKey: ['documents', 'one', id], queryFn: () => api.get<SalesDocument>(`/documents/${id}`), enabled: !!id })
-  if (id && existing.isLoading) return <div className="loading">Cargando…</div>
+  if (id && existing.isLoading) return <div className="panel"><Skeleton /></div>
   if (id && existing.error) return <ErrorBox error={existing.error} />
   return <Editor key={id ?? 'new'} doc={existing.data} />
 }

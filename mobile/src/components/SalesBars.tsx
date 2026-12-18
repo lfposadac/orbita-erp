@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Platform, View } from 'react-native'
-import Svg, { Line, Rect, Text as SvgText } from 'react-native-svg'
+import Svg, { Defs, Line, LinearGradient, Rect, Stop, Text as SvgText } from 'react-native-svg'
 import { c } from '@/lib/theme'
 import { monthShort, moneyShort } from '@/lib/format'
 import type { MonthSales } from '@/lib/types'
@@ -19,6 +19,12 @@ export function SalesBars({ data }: { data: MonthSales[] }) {
   return (
     <View onLayout={(e) => setW(e.nativeEvent.layout.width)} accessible accessibilityLabel={`Ventas por mes: ${label}`}>
       <Svg width={w} height={H}>
+        <Defs>
+          <LinearGradient id="bar" x1="0" y1="1" x2="0" y2="0">
+            <Stop offset="0" stopColor={c.violet} />
+            <Stop offset="1" stopColor={c.pink} />
+          </LinearGradient>
+        </Defs>
         <Line x1={0} x2={w} y1={H - bottom} y2={H - bottom} stroke={c.line} />
         {data.map((d, i) => {
           const h = ((H - top - bottom) * d.total) / max
@@ -26,7 +32,7 @@ export function SalesBars({ data }: { data: MonthSales[] }) {
           const y = H - bottom - h
           const last = i === data.length - 1
           return [
-            <Rect key={`r${i}`} x={x} y={y} width={barW} height={Math.max(h, d.total > 0 ? 2 : 0)} rx={3} fill={last ? c.brandInk : c.brand} />,
+            <Rect key={`r${i}`} x={x} y={y} width={barW} height={Math.max(h, d.total > 0 ? 2 : 0)} fill="url(#bar)" opacity={last ? 0.45 : 1} />,
             <SvgText key={`v${i}`} x={x + barW / 2} y={y - 5} fontFamily={font} fontSize={10} fontWeight="600" fill={c.ink2} textAnchor="middle">
               {d.total > 0 ? moneyShort(d.total).replace('$', '') : ''}
             </SvgText>,

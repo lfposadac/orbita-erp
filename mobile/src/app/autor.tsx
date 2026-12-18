@@ -41,10 +41,10 @@ export default function Autor() {
             onPress={() => Linking.openURL(l.url)}
             accessibilityRole="link"
             accessibilityLabel={`${l.label}: ${l.value}`}
-            style={({ pressed }) => [s.row, i > 0 && s.rowBorder, pressed && { backgroundColor: '#f3f6f4' }]}
+            style={({ pressed }) => [s.row, i > 0 && s.rowBorder, pressed && { backgroundColor: c.surface2 }]}
           >
             <Text style={[s.muted, { width: 80 }]}>{l.label}</Text>
-            <Text style={[s.rowTitle, { color: c.brand, flex: 1 }]} numberOfLines={1}>
+            <Text style={[s.rowTitle, { color: c.violetText, flex: 1 }]} numberOfLines={1}>
               {l.value}
             </Text>
           </Pressable>
@@ -59,7 +59,7 @@ export default function Autor() {
             </Text>
           ))}
           <Pressable onPress={() => Linking.openURL(author.repo)} accessibilityRole="link" style={{ marginTop: space.s }}>
-            <Text style={{ color: c.brand, fontWeight: '700' }}>Ver código fuente en GitHub</Text>
+            <Text style={{ color: c.violetText, fontWeight: '700' }}>Ver código fuente en GitHub</Text>
           </Pressable>
         </View>
       </Card>
@@ -69,7 +69,7 @@ export default function Autor() {
 
 const st = StyleSheet.create({
   head: { alignItems: 'center', gap: 4, paddingVertical: space.l },
-  avatar: { width: 84, height: 84, borderRadius: 42, backgroundColor: c.brandStrong, alignItems: 'center', justifyContent: 'center', marginBottom: space.s },
-  initials: { color: c.sun, fontSize: 30, fontWeight: '700' },
-  title: { fontSize: 16, fontWeight: '600', color: c.brand },
+  avatar: { width: 84, height: 84, backgroundColor: c.violet, borderBottomWidth: 4, borderBottomColor: c.pink, alignItems: 'center', justifyContent: 'center', marginBottom: space.s },
+  initials: { color: '#fff', fontSize: 30, fontWeight: '800' },
+  title: { fontSize: 16, fontWeight: '600', color: c.pinkText },
 })

@@ -119,16 +119,24 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, err)
 		return
 	}
+	account := strings.ToLower(strings.TrimSpace(req.Email))
+	if h.failures.Count(account) >= h.failures.Max() {
+		httpx.Error(w, http.StatusTooManyRequests, "demasiados intentos fallidos para esta cuenta; espera 15 minutos")
+		return
+	}
 	var id, tenantID, hash string
 	var active bool
-	err := h.DB.QueryRow(r.Context(), `SELECT id, tenant_id, password_hash, active FROM users WHERE lower(email)=lower($1)`,
-		strings.TrimSpace(req.Email)).Scan(&id, &tenantID, &hash, &active)
+	err := h.DB.QueryRow(r.Context(), `SELECT id, tenant_id, password_hash, active FROM users WHERE lower(email)=$1`,
+		account).Scan(&id, &tenantID, &hash, &active)
 	if err != nil {
 		auth.BurnTime(req.Password)
+		h.failures.Allow(account) // también se cuentan correos inexistentes: no revela cuáles existen
 		httpx.Error(w, http.StatusUnauthorized, "credenciales inválidas")
 		return
 	}
 	if !auth.CheckPassword(hash, req.Password) || !active {
+		h.failures.Allow(account)
+		h.Log.Warn("login fallido", "ip", httpx.IP(r))
 		httpx.Error(w, http.StatusUnauthorized, "credenciales inválidas")
 		return
 	}

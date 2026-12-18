@@ -1,10 +1,12 @@
 name: Demo web (GitHub Pages)
 
-# Publica la versión web de la app Expo en https://lfposadac.github.io/orbita-erp/
+# Publica la demo pública:
+#   https://lfposadac.github.io/orbita-erp/      -> app web React (frontend/)
+#   https://lfposadac.github.io/orbita-erp/app/  -> app Expo exportada a web (mobile/)
 on:
   push:
     branches: [main]
-    paths: ["mobile/**", ".github/workflows/pages.yml"]
+    paths: ["frontend/**", "mobile/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -16,29 +18,51 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+env:
+  # URL pública de la API (Render). Se cambia sin tocar código creando la
+  # variable de repositorio API_URL en Settings > Variables.
+  API_URL: ${{ vars.API_URL || 'https://orbita-api-we9j.onrender.com' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: mobile
-    env:
-      # URL pública de la API (Render). Se puede cambiar sin tocar el código
-      # creando la variable de repositorio API_URL en Settings > Variables.
-      EXPO_PUBLIC_API_URL: ${{ vars.API_URL || 'https://orbita-api-we9j.onrender.com' }}
-      EXPO_BASE_URL: /orbita-erp
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: mobile/package-lock.json
-      - run: npm ci
-      - run: npm run export:web
+          cache-dependency-path: |
+            frontend/package-lock.json
+            mobile/package-lock.json
+
+      - name: Web React
+        working-directory: frontend
+        env:
+          BASE_PATH: /orbita-erp/
+          VITE_API_URL: ${{ env.API_URL }}
+          VITE_DEMO: "true"
+        run: |
+          npm ci
+          npm run build
+          # GitHub Pages sirve 404.html para rutas que no existen: así
+          # funcionan los enlaces profundos de la SPA.
+          cp dist/index.html dist/404.html
+
+      - name: App Expo (web)
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_URL: ${{ env.API_URL }}
+          EXPO_BASE_URL: /orbita-erp/app
+        run: |
+          npm ci
+          npm run export:web
+          rm -rf ../frontend/dist/app
+          cp -r dist ../frontend/dist/app
+
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: mobile/dist
+          path: frontend/dist
 
   deploy:
     needs: build

@@ -56,14 +56,14 @@ export default function Asistente() {
           <View style={{ gap: space.s }}>
             <Text style={s.h2}>¿Qué quieres saber de tu negocio?</Text>
             {suggestions.map((q) => (
-              <Pressable key={q} onPress={() => ask(q)} style={{ borderWidth: 1, borderColor: c.line, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: c.surface, alignSelf: 'flex-start' }}>
+              <Pressable key={q} onPress={() => ask(q)} style={{ borderWidth: 1, borderColor: c.line, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: c.surface2, alignSelf: 'flex-start' }}>
                 <Text style={{ color: c.ink2 }}>{q}</Text>
               </Pressable>
             ))}
           </View>
         )}
         {msgs.map((m, i) => (
-          <View key={i} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '88%', backgroundColor: m.role === 'user' ? c.brand : c.surface, borderRadius: 12, padding: 12, borderWidth: m.role === 'user' ? 0 : 1, borderColor: c.lineSoft }}>
+          <View key={i} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '88%', backgroundColor: m.role === 'user' ? c.violet : c.surface2, padding: 12, borderWidth: m.role === 'user' ? 0 : 1, borderColor: c.lineSoft }}>
             <Text style={{ color: m.role === 'user' ? '#fff' : c.ink, fontSize: 15, lineHeight: 21 }}>{m.content}</Text>
           </View>
         ))}

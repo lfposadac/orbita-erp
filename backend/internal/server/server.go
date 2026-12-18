@@ -60,7 +60,7 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer)
+	r.Use(middleware.RequestID, httpx.ClientIP(s.cfg.TrustProxy), middleware.Recoverer)
 	r.Use(httpx.SecurityHeaders, httpx.CORS(s.cfg.CORSOrigins), httpx.MaxBody(1<<20))
 
 	r.Get("/api/health", s.health)

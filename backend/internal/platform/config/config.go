@@ -15,6 +15,7 @@ type Config struct {
 	TokenTTL    time.Duration
 	CORSOrigins []string
 	AllowSignup bool
+	TrustProxy  bool   // confiar en X-Forwarded-For (solo detrás de un proxy propio: nginx, Render)
 	DemoMode    bool   // recrea la empresa demo en cada arranque (demos públicas)
 	AIBaseURL   string // cualquier endpoint compatible con OpenAI: Ollama, OpenAI, Groq, OpenRouter, DeepSeek, vLLM, LM Studio…
 	AIAPIKey    string
@@ -37,6 +38,7 @@ func Load() (Config, error) {
 		TokenTTL:    12 * time.Hour,
 		AllowSignup: env("ALLOW_SIGNUP", "true") == "true",
 		DemoMode:    env("DEMO_MODE", "false") == "true",
+		TrustProxy:  env("TRUST_PROXY", "false") == "true",
 		AIBaseURL:   strings.TrimRight(env("AI_BASE_URL", ""), "/"),
 		AIAPIKey:    os.Getenv("AI_API_KEY"),
 		AIModel:     env("AI_MODEL", ""),

@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, createContext, use, useCallback, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react'
 import { statusLabel } from '../lib/format'
 
 // ---------- Modal (usa <dialog> nativo: foco atrapado y Esc gratis) ----------
@@ -24,7 +24,7 @@ export function Modal(props: {
         <>
           <div className="modal-head">
             <h2 id="modal-title">{props.title}</h2>
-            <button className="btn ghost small" onClick={props.onClose} aria-label="Cerrar">
+            <button className="btn ghost small" onClick={props.onClose} aria-label="Cerrar ventana">
               Cerrar
             </button>
           </div>
@@ -99,8 +99,8 @@ export function ErrorBox({ error }: { error: unknown }) {
 }
 
 const statusTone: Record<string, string> = {
-  paid: 'green', accepted: 'green', delivered: 'green', invoiced: 'brand', converted: 'brand', confirmed: 'brand',
-  sent: 'brand', partial: 'amber', issued: 'amber', rejected: 'red', cancelled: 'red', void: 'red',
+  overdue: 'red', paid: 'green', accepted: 'green', delivered: 'green', invoiced: 'brand', converted: 'brand', confirmed: 'brand',
+  sent: 'brand', partial: 'pink', issued: 'amber', rejected: 'red', cancelled: 'red', void: 'red',
 }
 
 export function StatusBadge({ status, overdue }: { status: string; overdue?: boolean }) {
@@ -120,12 +120,63 @@ export function Segmented<T extends string>(props: { value: T; options: { value:
   )
 }
 
-/** Valor de búsqueda con retardo para no consultar la API en cada tecla. */
-export function useDebounced<T>(value: T, ms = 250): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
+/** Esqueleto de carga: reserva el espacio del contenido para evitar saltos de diseño. */
+export function Skeleton({ rows = 5, label = 'Cargando…' }: { rows?: number; label?: string }) {
+  return (
+    <div className="panel-body stack" style={{ gap: 12 }} role="status" aria-live="polite">
+      <span className="sr-only" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+        {label}
+      </span>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="skeleton" style={{ width: `${92 - ((i * 13) % 40)}%` }} aria-hidden="true" />
+      ))}
+    </div>
+  )
+}
+
+/**
+ * Enlace externo seguro: abre en otra pestaña con rel="noopener noreferrer"
+ * (evita tabnabbing y no filtra la URL de la app en el Referer).
+ */
+export function ExternalLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
+      {children}
+    </a>
+  )
+}
+
+/**
+ * Límite de errores por ruta: un fallo de render en una pantalla no tumba toda la
+ * aplicación, y el usuario puede reintentar sin recargar. No muestra el stack
+ * (información interna); solo lo deja en la consola para quien depura.
+ */
+export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: string }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Error de interfaz', error, info.componentStack)
+  }
+  componentDidUpdate(prev: { resetKey?: string }) {
+    if (this.state.failed && prev.resetKey !== this.props.resetKey) this.setState({ failed: false })
+  }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <div className="panel panel-body stack" role="alert" style={{ maxWidth: 560 }}>
+        <h2>Esta pantalla tuvo un problema</h2>
+        <p className="muted">El resto de la aplicación sigue funcionando. Reintenta, o vuelve al inicio si el problema continúa.</p>
+        <div className="row">
+          <button className="btn primary" onClick={() => this.setState({ failed: false })}>
+            Reintentar
+          </button>
+          <a className="btn" href={import.meta.env.BASE_URL}>
+            Ir al inicio
+          </a>
+        </div>
+      </div>
+    )
+  }
 }

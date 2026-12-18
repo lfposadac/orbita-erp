@@ -1,3 +1,4 @@
+import { Platform } from 'react-native'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -5,6 +6,12 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AuthProvider } from '@/lib/auth'
 import { ApiError } from '@/lib/api'
 import { c } from '@/lib/theme'
+
+// En la web, la app no se deja incrustar en iframes ajenos (clickjacking).
+// GitHub Pages no permite enviar X-Frame-Options, así que se hace aquí.
+if (Platform.OS === 'web' && typeof window !== 'undefined' && window.top !== window.self) {
+  window.top!.location.href = window.location.href
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -23,10 +30,11 @@ export default function RootLayout() {
           <StatusBar style="light" />
           <Stack
             screenOptions={{
-              headerStyle: { backgroundColor: c.brandStrong },
+              headerStyle: { backgroundColor: c.bgSidebar },
               headerTintColor: '#fff',
               headerTitleStyle: { fontWeight: '700' },
-              contentStyle: { backgroundColor: c.canvas },
+              contentStyle: { backgroundColor: c.bg },
+              headerShadowVisible: false,
               headerBackTitle: 'Atrás',
             }}
           >

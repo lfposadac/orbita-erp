@@ -13,9 +13,9 @@ export const IconMore = ({ color, size = 24 }: P) => (<Svg width={size} height={
 export function Logo({ size = 40 }: { size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 32 32" accessibilityLabel="Órbita">
-      <Circle cx="16" cy="16" r="5" fill={c.sun} />
-      <Ellipse cx="16" cy="16" rx="12" ry="6" fill="none" stroke={c.brandInk} strokeWidth="1.6" transform="rotate(-28 16 16)" />
-      <Circle cx="26.2" cy="10.6" r="1.8" fill="#fff" />
+      <Rect x="11" y="11" width="10" height="10" fill={c.pink} transform="rotate(45 16 16)" />
+      <Ellipse cx="16" cy="16" rx="13" ry="6" fill="none" stroke={c.ink2} strokeWidth="1.4" transform="rotate(-28 16 16)" />
+      <Rect x="25" y="9" width="3.2" height="3.2" fill={c.violet} />
     </Svg>
   )
 }

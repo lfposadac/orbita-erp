@@ -6,7 +6,7 @@ import { useAuth } from '../../lib/auth'
 import { activityLabel, dateTime } from '../../lib/format'
 import type { Activity } from '../../lib/types'
 import { PageHead } from '../../components/Layout'
-import { Empty, ErrorBox, Segmented } from '../../components/ui'
+import { Empty, ErrorBox, Segmented, Skeleton } from '../../components/ui'
 import { IconPlus } from '../../components/icons'
 import { ActivityForm } from './ActivityForm'
 
@@ -87,7 +87,7 @@ export default function ActivitiesPage() {
         />
       </div>
       <ErrorBox error={error} />
-      <div className="panel">{isLoading ? <div className="loading">Cargando…</div> : <ActivityList items={data ?? []} />}</div>
+      <div className="panel">{isLoading ? <Skeleton /> : <ActivityList items={data ?? []} />}</div>
       {creating && <ActivityForm open onClose={() => setCreating(false)} />}
     </>
   )

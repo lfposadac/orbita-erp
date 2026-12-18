@@ -5,13 +5,13 @@ import { useAuth } from '../../lib/auth'
 import { activityLabel, dateTime, money, moneyShort, monthLong, num, pct } from '../../lib/format'
 import type { Dashboard } from '../../lib/types'
 import { SalesBars } from '../../components/BarChart'
-import { ErrorBox } from '../../components/ui'
+import { ErrorBox, Skeleton } from '../../components/ui'
 
 export function DashboardPage() {
   const { me } = useAuth()
   const { data, error, isLoading } = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get<Dashboard>('/dashboard') })
 
-  if (isLoading) return <div className="loading">Cargando tablero…</div>
+  if (isLoading) return <div className="panel"><Skeleton rows={8} label="Cargando tablero…" /></div>
   if (error || !data) return <ErrorBox error={error} />
 
   const k = data.kpis
@@ -108,7 +108,7 @@ export function DashboardPage() {
                 <div>
                   <div className="cell-main">{p.name}</div>
                   <div className="cell-sub">
-                    {num(p.qty, 0)} uds · margen {p.revenue > 0 ? pct((p.margin / p.revenue) * 100) : '—'}
+                    {num(p.qty, 0)} uds, margen {p.revenue > 0 ? pct((p.margin / p.revenue) * 100) : '—'}
                   </div>
                 </div>
                 <strong>{moneyShort(p.revenue)}</strong>
@@ -128,11 +128,11 @@ export function DashboardPage() {
             {data.overdue.map((o) => (
               <li key={o.id}>
                 <div>
-                  <Link to={`/ventas/${o.id}`} className="cell-main">
+                  <Link to={`/ventas/${o.id}`} className="cell-main mono">
                     {o.number}
                   </Link>
                   <div className="cell-sub">
-                    {o.customer} · {o.days_late} días
+                    {o.customer}, {o.days_late} días de mora
                   </div>
                 </div>
                 <span className="nowrap">{money(o.balance)}</span>
@@ -151,7 +151,7 @@ export function DashboardPage() {
               <li key={p.id}>
                 <div>
                   <div className="cell-main">{p.name}</div>
-                  <div className="cell-sub">{p.sku}</div>
+                  <div className="cell-sub mono">{p.sku}</div>
                 </div>
                 <span className="badge amber">
                   {num(p.stock, 0)} / mín {num(p.min_stock, 0)}
@@ -178,7 +178,7 @@ export function DashboardPage() {
                     <div className="cell-main">{a.subject}</div>
                     <div className="cell-sub">
                       {activityLabel[a.kind]}
-                      {a.contact_name && ` · ${a.contact_name}`}
+                      {a.contact_name && `, ${a.contact_name}`}
                     </div>
                   </div>
                   <span className={`small nowrap ${late ? 'delta-down' : 'muted'}`}>{dateTime(a.due_at)}</span>

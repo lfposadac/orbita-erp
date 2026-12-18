@@ -346,3 +346,70 @@ func logOut() io.Writer {
 	}
 	return io.Discard
 }
+
+// Un atacante no debe poder saltarse el límite de intentos de inicio de sesión
+// rotando encabezados X-Forwarded-For / X-Real-IP / True-Client-IP.
+func TestLoginRateLimitCannotBeBypassedWithSpoofedHeaders(t *testing.T) {
+	e := setup(t)
+	limited := false
+	for i := 0; i < 15; i++ {
+		var buf bytes.Buffer
+		_ = json.NewEncoder(&buf).Encode(map[string]string{"email": "nadie@test.dev", "password": "incorrecta-123"})
+		req := httptest.NewRequest("POST", "/api/auth/login", &buf)
+		req.RemoteAddr = "203.0.113.7:4444" // mismo atacante
+		req.Header.Set("Content-Type", "application/json")
+		spoof := fmt.Sprintf("198.51.100.%d", i+1)
+		req.Header.Set("X-Forwarded-For", spoof)
+		req.Header.Set("X-Real-IP", spoof)
+		req.Header.Set("True-Client-IP", spoof)
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		if rec.Code == http.StatusTooManyRequests {
+			limited = true
+			break
+		}
+	}
+	if !limited {
+		t.Fatal("15 intentos desde la misma IP con encabezados falsificados no activaron el límite")
+	}
+}
+
+// Detrás de un proxy de confianza (nginx, Render) se usa la IP que agregó el
+// proxy: la última de X-Forwarded-For, no la primera que controla el cliente.
+func TestClientIPBehindTrustedProxyUsesRightmostForwardedFor(t *testing.T) {
+	e := setup(t, func(c *config.Config) { c.TrustProxy = true })
+	codes := map[int]int{}
+	for i := 0; i < 12; i++ {
+		var buf bytes.Buffer
+		_ = json.NewEncoder(&buf).Encode(map[string]string{"email": "nadie@test.dev", "password": "incorrecta-123"})
+		req := httptest.NewRequest("POST", "/api/auth/login", &buf)
+		req.RemoteAddr = "10.1.1.1:80" // el proxy
+		req.Header.Set("Content-Type", "application/json")
+		// el cliente inventa la primera IP; el proxy agrega la real al final
+		req.Header.Set("X-Forwarded-For", fmt.Sprintf("198.51.100.%d, 203.0.113.9", i+1))
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		codes[rec.Code]++
+	}
+	if codes[http.StatusTooManyRequests] == 0 {
+		t.Fatalf("la IP real del cliente debió limitarse; códigos: %v", codes)
+	}
+}
+
+// Un atacante distribuido (muchas IP) no puede probar contraseñas sin límite contra una cuenta.
+func TestLoginFailuresAreLimitedPerAccount(t *testing.T) {
+	e := setup(t)
+	email := fmt.Sprintf("victima%d@test.dev", time.Now().UnixNano())
+	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "V", "name": "V", "email": email, "password": "clave-segura-123"}), 201)
+	got429 := false
+	for i := 0; i < 25; i++ {
+		// e.do usa una IP distinta en cada petición
+		if r := e.do("POST", "/api/auth/login", "", map[string]any{"email": email, "password": fmt.Sprintf("intento-%d-xx", i)}); r.code == http.StatusTooManyRequests {
+			got429 = true
+			break
+		}
+	}
+	if !got429 {
+		t.Fatal("25 contraseñas erróneas contra la misma cuenta no activaron el bloqueo por cuenta")
+	}
+}

@@ -5,7 +5,7 @@ import { api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { date, docKindLabel, money, num, today } from '../../lib/format'
 import type { SalesDocument } from '../../lib/types'
-import { ErrorBox, Field, Modal, StatusBadge, useToast } from '../../components/ui'
+import { ErrorBox, Field, Modal, StatusBadge, useToast, Skeleton } from '../../components/ui'
 
 const methodLabel: Record<string, string> = { transfer: 'Transferencia', cash: 'Efectivo', card: 'Tarjeta', other: 'Otro' }
 
@@ -34,7 +34,7 @@ export default function DocumentDetailPage() {
     onError: (e) => toast(e.message, 'error'),
   })
 
-  if (isLoading) return <div className="loading">Cargando…</div>
+  if (isLoading) return <Skeleton />
   if (error || !d) return <ErrorBox error={error} />
 
   const run = (path: string, ok: string, body?: unknown) => action.mutate({ path, ok, body })
@@ -106,7 +106,7 @@ export default function DocumentDetailPage() {
         <div className="timeline no-print">
           <span className="muted">Relacionado:</span>
           {d.related.map((r) => (
-            <Link key={r.id} to={`/ventas/${r.id}`} className="badge brand">
+            <Link key={r.id} to={`/ventas/${r.id}`} className="badge brand mono">
               {docKindLabel[r.kind]} {r.number}
             </Link>
           ))}
@@ -157,7 +157,7 @@ export default function DocumentDetailPage() {
               <tr key={l.id}>
                 <td>
                   {l.description}
-                  {l.sku && <div className="cell-sub">{l.sku}</div>}
+                  {l.sku && <div className="cell-sub mono">{l.sku}</div>}
                 </td>
                 <td className="num">{num(l.qty)}</td>
                 <td className="num nowrap">{money(l.unit_price)}</td>
