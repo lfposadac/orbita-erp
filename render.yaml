@@ -1,0 +1,39 @@
+# Blueprint de Render: API Go + PostgreSQL en el plan gratuito, en modo demo.
+# Render > New > Blueprint > elige este repositorio. Ver docs/deployment.md.
+#
+# Plan gratis: la API se apaga tras 15 min sin tráfico (despierta en ~1 min) y
+# la base de datos gratuita vence a los 30 días. Como DEMO_MODE recrea la
+# empresa demo en cada arranque, cambiar de base solo requiere otro DATABASE_URL.
+services:
+  - type: web
+    name: orbita-api
+    runtime: docker
+    plan: free
+    region: virginia
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: orbita-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DEMO_MODE
+        value: "true"
+      - key: ALLOW_SIGNUP
+        value: "false"
+      - key: CORS_ORIGINS
+        value: https://lfposadac.github.io
+      - key: TZ
+        value: America/Bogota
+
+databases:
+  - name: orbita-db
+    plan: free
+    region: virginia
+    databaseName: orbita
+    user: orbita
+    postgresMajorVersion: "16"

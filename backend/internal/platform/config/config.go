@@ -15,6 +15,7 @@ type Config struct {
 	TokenTTL    time.Duration
 	CORSOrigins []string
 	AllowSignup bool
+	DemoMode    bool   // recrea la empresa demo en cada arranque (demos públicas)
 	AIBaseURL   string // cualquier endpoint compatible con OpenAI: Ollama, OpenAI, Groq, OpenRouter, DeepSeek, vLLM, LM Studio…
 	AIAPIKey    string
 	AIModel     string
@@ -30,11 +31,12 @@ func env(key, def string) string {
 
 func Load() (Config, error) {
 	c := Config{
-		Addr:        env("ADDR", ":8080"),
+		Addr:        env("ADDR", ":"+env("PORT", "8080")), // PORT lo definen Render, Railway, Heroku…
 		DatabaseURL: env("DATABASE_URL", "postgres://orbita:orbita@localhost:5432/orbita?sslmode=disable"),
 		JWTSecret:   []byte(os.Getenv("JWT_SECRET")),
 		TokenTTL:    12 * time.Hour,
 		AllowSignup: env("ALLOW_SIGNUP", "true") == "true",
+		DemoMode:    env("DEMO_MODE", "false") == "true",
 		AIBaseURL:   strings.TrimRight(env("AI_BASE_URL", ""), "/"),
 		AIAPIKey:    os.Getenv("AI_API_KEY"),
 		AIModel:     env("AI_MODEL", ""),

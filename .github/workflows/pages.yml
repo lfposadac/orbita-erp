@@ -1,0 +1,51 @@
+name: Demo web (GitHub Pages)
+
+# Publica la versión web de la app Expo en https://lfposadac.github.io/orbita-erp/
+on:
+  push:
+    branches: [main]
+    paths: ["mobile/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      # URL pública de la API (Render). Se puede cambiar sin tocar el código
+      # creando la variable de repositorio API_URL en Settings > Variables.
+      EXPO_PUBLIC_API_URL: ${{ vars.API_URL || 'https://orbita-api.onrender.com' }}
+      EXPO_BASE_URL: /orbita-erp
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run export:web
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: mobile/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

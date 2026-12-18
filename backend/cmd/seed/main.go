@@ -1,364 +1,61 @@
-// Comando seed crea una empresa de demostración con datos realistas.
-//
-// Usa la propia API en memoria (no SQL directo) para que los datos respeten las
-// mismas reglas de negocio que la aplicación: numeración, stock, totales y estados.
-// Después solo reescribe fechas para simular seis meses de historia.
+// Comando seed crea la empresa de demostración.
 //
 //	go run ./cmd/seed            # crea la demo si no existe
 //	go run ./cmd/seed -reset     # la borra y la vuelve a crear
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
-	"math/rand/v2"
-	"net/http"
-	"net/http/httptest"
 	"os"
-	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
+	"orbita/internal/demo"
 	"orbita/internal/platform/config"
 	"orbita/internal/platform/database"
 	"orbita/internal/server"
 )
 
-const (
-	demoEmail    = "demo@orbita.dev"
-	demoPassword = "demo-orbita-2026"
-)
-
-type obj = map[string]any
-
-type client struct {
-	h     http.Handler
-	token string
-}
-
-func (c *client) call(method, path string, body any) (obj, error) {
-	var buf bytes.Buffer
-	if body != nil {
-		_ = json.NewEncoder(&buf).Encode(body)
-	}
-	req := httptest.NewRequest(method, path, &buf)
-	req.Header.Set("Content-Type", "application/json")
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-	}
-	rec := httptest.NewRecorder()
-	c.h.ServeHTTP(rec, req)
-	var out obj
-	_ = json.Unmarshal(rec.Body.Bytes(), &out)
-	if rec.Code >= 300 {
-		return out, fmt.Errorf("%s %s → %d %v", method, path, rec.Code, out["error"])
-	}
-	return out, nil
-}
-
-func (c *client) must(method, path string, body any) obj {
-	out, err := c.call(method, path, body)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "seed:", err)
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	return out
 }
 
-func main() {
+func run() error {
 	reset := flag.Bool("reset", false, "borra la empresa demo y la vuelve a crear")
 	flag.Parse()
 
 	cfg, err := config.Load()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
 	ctx := context.Background()
 	pool, err := database.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
 	defer pool.Close()
 	if err := database.Migrate(ctx, pool); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
-
-	var tenantID string
-	_ = pool.QueryRow(ctx, `SELECT tenant_id FROM users WHERE email=$1`, demoEmail).Scan(&tenantID)
-	if tenantID != "" {
-		if !*reset {
-			fmt.Println("La empresa demo ya existe. Usa -reset para recrearla.")
-			return
-		}
-		if _, err := pool.Exec(ctx, `DELETE FROM tenants WHERE id=$1`, tenantID); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
+	exists, err := demo.Exists(ctx, pool)
+	if err != nil {
+		return err
 	}
-
-	cfg.AllowSignup = true
-	cfg.AIBaseURL = "" // el seed no necesita IA
-	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	c := &client{h: server.New(cfg, pool, log).Handler()}
-	seed(ctx, c, pool)
-	fmt.Printf("Demo lista.\n  Usuario: %s\n  Clave:   %s\n", demoEmail, demoPassword)
-}
-
-func seed(ctx context.Context, c *client, pool *pgxpool.Pool) {
-	rng := rand.New(rand.NewPCG(42, 2026)) // #nosec G404 -- determinista a propósito: datos demo reproducibles, no seguridad
-	day := func(t time.Time) string { return t.Format("2006-01-02") }
-	today := time.Now()
-
-	auth := c.must("POST", "/api/auth/signup", obj{
-		"company": "Andina Tech Supply", "name": "Valentina Ríos", "email": demoEmail, "password": demoPassword,
-	})
-	c.token = auth["token"].(string)
-
-	sellers := []string{auth["user"].(obj)["id"].(string)}
-	for _, u := range []struct{ name, email, role string }{
-		{"Santiago Mejía", "santiago@orbita.dev", "sales"},
-		{"Camila Torres", "camila@orbita.dev", "sales"},
-		{"Andrés Gómez", "andres@orbita.dev", "viewer"},
-	} {
-		created := c.must("POST", "/api/users", obj{"name": u.name, "email": u.email, "password": demoPassword, "role": u.role})
-		if u.role == "sales" {
-			sellers = append(sellers, created["id"].(string))
-		}
+	if exists && !*reset {
+		fmt.Println("La empresa demo ya existe. Usa -reset para recrearla.")
+		return nil
 	}
-	pick := func(xs []string) string { return xs[rng.IntN(len(xs))] }
-
-	// ---- productos
-	type prod struct {
-		sku, name   string
-		price, cost float64
-		stock, min  float64
-		track       bool
+	cfg.AllowSignup = true // el seed se registra por la API
+	cfg.AIBaseURL = ""
+	h := server.New(cfg, pool, slog.New(slog.NewTextHandler(io.Discard, nil))).Handler()
+	if err := demo.Reset(ctx, pool, h); err != nil {
+		return err
 	}
-	products := []prod{
-		{"LAP-14P", "Portátil 14\" Core i5 16GB", 3200000, 2550000, 120, 10, true},
-		{"LAP-15R", "Portátil 15\" Ryzen 7 32GB", 4350000, 3480000, 80, 8, true},
-		{"MON-24", "Monitor 24\" IPS Full HD", 690000, 480000, 200, 20, true},
-		{"MON-27", "Monitor 27\" QHD", 1150000, 820000, 90, 10, true},
-		{"KBD-MX", "Teclado inalámbrico", 160000, 95000, 300, 30, true},
-		{"MSE-ERG", "Mouse ergonómico", 120000, 70000, 300, 30, true},
-		{"DOC-USBC", "Docking station USB-C", 480000, 330000, 100, 15, true},
-		{"HDS-BT", "Diadema Bluetooth con micrófono", 290000, 180000, 150, 20, true},
-		{"WEB-4K", "Cámara web 4K", 380000, 250000, 60, 10, true},
-		{"SSD-1T", "SSD NVMe 1 TB", 390000, 270000, 140, 20, true},
-		{"RAM-16", "Memoria RAM 16 GB DDR5", 260000, 180000, 140, 20, true},
-		{"SW-24", "Switch 24 puertos gigabit", 1350000, 980000, 40, 5, true},
-		{"AP-WIFI6", "Access point WiFi 6", 720000, 510000, 70, 10, true},
-		{"UPS-1K", "UPS 1 kVA", 890000, 640000, 45, 6, true},
-		{"CBL-C6", "Cable UTP Cat6 (caja 305 m)", 520000, 360000, 50, 8, true},
-		{"IMP-LAS", "Impresora láser multifuncional", 1480000, 1090000, 35, 5, true},
-		{"TON-26", "Tóner negro alto rendimiento", 290000, 180000, 70, 25, true},
-		{"SIL-ERG", "Silla ergonómica", 1250000, 870000, 40, 6, true},
-		{"SRV-INST", "Servicio de instalación (hora)", 120000, 0, 0, 0, false},
-		{"SOP-ANUAL", "Soporte técnico anual", 2400000, 0, 0, 0, false},
-	}
-	var productIDs []string
-	for _, p := range products {
-		out := c.must("POST", "/api/products", obj{
-			"sku": p.sku, "name": p.name, "unit_price": p.price, "cost": p.cost,
-			"initial_stock": p.stock, "min_stock": p.min, "track_stock": p.track,
-		})
-		productIDs = append(productIDs, out["id"].(string))
-	}
-
-	// ---- clientes
-	companies := []struct{ name, nit, city, source string }{
-		{"Constructora Altamira S.A.S.", "900123456-1", "Medellín", "referido"},
-		{"Clínica Santa Lucía", "900234567-2", "Bogotá", "web"},
-		{"Colegio Los Robles", "800345678-3", "Envigado", "feria"},
-		{"Logística Pacífico S.A.S.", "901456789-4", "Cali", "web"},
-		{"Agencia Creativa Nómada", "901567890-5", "Medellín", "redes"},
-		{"Café Origen", "901678901-6", "Pereira", "referido"},
-		{"Rivera & Asociados Abogados", "900789012-7", "Bogotá", "referido"},
-		{"Hotel Mirador del Valle", "900890123-8", "Cali", "llamada"},
-		{"Farmacias Vida", "800901234-9", "Barranquilla", "web"},
-		{"Inmobiliaria Horizonte", "901012345-0", "Bucaramanga", "redes"},
-		{"Universidad Tecnológica del Norte", "890123456-1", "Barranquilla", "licitación"},
-		{"Transportes El Cóndor", "900112233-4", "Medellín", "llamada"},
-		{"Estudio Contable Gómez", "901223344-5", "Bogotá", "referido"},
-		{"Fundación Semillas", "900334455-6", "Medellín", "feria"},
-		{"Textiles Andinos S.A.", "890445566-7", "Itagüí", "web"},
-	}
-	people := []string{"Laura Restrepo", "Juan Pablo Arango", "Natalia Cárdenas", "Felipe Ospina", "Daniela Vélez",
-		"Mateo Herrera", "Sara Montoya", "Tomás Zapata", "Isabela Duque", "Sebastián Rojas", "Manuela Pérez", "Julián Castaño"}
-	var customerIDs []string
-	for i, co := range companies {
-		out := c.must("POST", "/api/contacts", obj{
-			"kind": "company", "name": co.name, "tax_id": co.nit, "city": co.city, "source": co.source,
-			"email": fmt.Sprintf("compras%d@ejemplo.com", i+1), "phone": fmt.Sprintf("+57 60%d %03d %04d", 1+i%8, rng.IntN(1000), rng.IntN(10000)),
-			"owner_id": pick(sellers), "tags": []string{[]string{"pyme", "corporativo", "educación", "salud"}[i%4]},
-		})
-		customerIDs = append(customerIDs, out["id"].(string))
-		if i < len(people) {
-			c.must("POST", "/api/contacts", obj{
-				"kind": "person", "name": people[i], "company_id": out["id"], "city": co.city,
-				"email": fmt.Sprintf("contacto%d@ejemplo.com", i+1), "phone": fmt.Sprintf("+57 3%02d %03d %04d", 10+rng.IntN(20), rng.IntN(1000), rng.IntN(10000)),
-				"owner_id": pick(sellers),
-			})
-		}
-	}
-
-	setDates := func(docID string, issue time.Time, dueDays int) {
-		_, err := pool.Exec(ctx, `UPDATE documents SET issue_date=$2::date, due_date=CASE WHEN kind='invoice' THEN $2::date + $3::int ELSE due_date END,
-			created_at=$2::timestamptz WHERE id=$1`, docID, day(issue), dueDays)
-		if err != nil {
-			panic(err)
-		}
-	}
-	randomLines := func() []obj {
-		n := 1 + rng.IntN(4)
-		seen := map[int]bool{}
-		var lines []obj
-		for len(lines) < n {
-			i := rng.IntN(len(productIDs))
-			if seen[i] {
-				continue
-			}
-			seen[i] = true
-			qty := float64(1 + rng.IntN(6))
-			if products[i].sku == "SRV-INST" {
-				qty = float64(4 + rng.IntN(12))
-			}
-			disc := []float64{0, 0, 0, 5, 10}[rng.IntN(5)]
-			lines = append(lines, obj{"product_id": productIDs[i], "qty": qty, "discount_pct": disc})
-		}
-		return lines
-	}
-
-	// ---- seis meses de ventas: cotización → pedido → factura → pagos
-	for m := 5; m >= 0; m-- {
-		perMonth := 7 + rng.IntN(5) + (5-m)/2
-		for k := 0; k < perMonth; k++ {
-			issue := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.Local).AddDate(0, -m, rng.IntN(27))
-			if issue.After(today) {
-				issue = today.AddDate(0, 0, -rng.IntN(3))
-			}
-			c.token = auth["token"].(string)
-			quote, err := c.call("POST", "/api/documents", obj{"kind": "quote", "contact_id": pick(customerIDs), "lines": randomLines()})
-			if err != nil {
-				continue
-			}
-			_, _ = pool.Exec(ctx, `UPDATE documents SET owner_id=$2 WHERE id=$1`, quote["id"], pick(sellers))
-			setDates(quote["id"].(string), issue.AddDate(0, 0, -3), 0)
-			order, err := c.call("POST", "/api/documents/"+quote["id"].(string)+"/convert", nil)
-			if err != nil {
-				continue // sin stock suficiente: la cotización queda abierta
-			}
-			setDates(order["id"].(string), issue.AddDate(0, 0, -1), 0)
-			if m == 0 && rng.IntN(3) == 0 {
-				continue // algunos pedidos del mes aún sin facturar
-			}
-			inv := c.must("POST", "/api/documents/"+order["id"].(string)+"/convert", obj{"due_days": 30})
-			invID := inv["id"].(string)
-			_, _ = pool.Exec(ctx, `UPDATE documents d SET owner_id=q.owner_id FROM documents q WHERE q.id=$2 AND d.id IN ($1,$3)`,
-				invID, quote["id"], order["id"])
-			setDates(invID, issue, 30)
-			total := inv["total"].(float64)
-			due := issue.AddDate(0, 0, 30)
-			roll := rng.IntN(10)
-			switch {
-			case due.Before(today) && roll < 8, !due.Before(today) && roll < 3:
-				c.must("POST", "/api/documents/"+invID+"/payments", obj{"amount": total, "method": pick([]string{"transfer", "transfer", "card", "cash"})})
-				_, _ = pool.Exec(ctx, `UPDATE payments SET paid_at=$2::date + $3::int WHERE invoice_id=$1`, invID, day(issue), 5+rng.IntN(25))
-			case roll < 9:
-				c.must("POST", "/api/documents/"+invID+"/payments", obj{"amount": float64(int(total*0.4/1000)) * 1000, "method": "transfer"})
-				_, _ = pool.Exec(ctx, `UPDATE payments SET paid_at=$2::date + 10 WHERE invoice_id=$1`, invID, day(issue))
-			}
-		}
-	}
-	// cotizaciones abiertas recientes
-	for k := 0; k < 6; k++ {
-		q, err := c.call("POST", "/api/documents", obj{"kind": "quote", "contact_id": pick(customerIDs), "lines": randomLines(),
-			"notes": "Validez de la oferta: 15 días."})
-		if err == nil && k%2 == 0 {
-			_, _ = c.call("POST", "/api/documents/"+q["id"].(string)+"/status", obj{"status": "sent"})
-		}
-	}
-
-	// algunas mermas para que el reporte de stock bajo tenga contenido
-	for _, p := range c.mustList("/api/products?limit=200") {
-		switch p["sku"] {
-		case "TON-26", "WEB-4K", "UPS-1K":
-			if over := p["stock"].(float64) - p["min_stock"].(float64) + 2; over > 0 {
-				_, _ = c.call("POST", "/api/products/"+p["id"].(string)+"/adjust", obj{"qty": -over, "reason": "merma / ajuste de inventario"})
-			}
-		}
-	}
-
-	// ---- pipeline
-	stages := c.mustList("/api/stages")
-	stageID := func(i int) string { return stages[i]["id"].(string) }
-	deals := []struct {
-		title string
-		value float64
-		stage int
-		days  int
-	}{
-		{"Renovación de 40 portátiles", 128000000, 3, 20}, {"Red WiFi 6 sede norte", 18500000, 2, 35},
-		{"Dotación sala de juntas", 9800000, 1, 40}, {"Soporte anual 2027", 14400000, 3, 15},
-		{"Laboratorio de cómputo (30 equipos)", 96000000, 2, 60}, {"Cableado estructurado bodega", 22000000, 1, 45},
-		{"Monitores para call center", 34500000, 0, 70}, {"Impresoras por sede", 11800000, 0, 50},
-		{"UPS para servidores", 7100000, 2, 25}, {"Sillas ergonómicas oficina", 15000000, 1, 30},
-		{"Kit teletrabajo 25 personas", 27500000, 4, -20}, {"Switches núcleo", 16200000, 4, -45},
-		{"Portátiles gerencia", 21750000, 4, -75}, {"Migración de red", 38000000, 5, -30},
-		{"Equipos punto de venta", 12400000, 5, -60}, {"Cámaras web aulas", 6840000, 4, -10},
-	}
-	for i, d := range deals {
-		out := c.must("POST", "/api/deals", obj{
-			"title": d.title, "value": d.value, "stage_id": stageID(d.stage), "contact_id": customerIDs[i%len(customerIDs)],
-			"owner_id": pick(sellers), "expected_close": day(today.AddDate(0, 0, d.days)),
-		})
-		if d.days < 0 {
-			_, _ = pool.Exec(ctx, `UPDATE deals SET closed_at=$2::date, created_at=$2::date - 40 WHERE id=$1`, out["id"], day(today.AddDate(0, 0, d.days)))
-		}
-	}
-
-	// ---- actividades
-	acts := []struct {
-		kind, subject string
-		days          int
-		done          bool
-	}{
-		{"call", "Llamar a compras para confirmar cantidades", 1, false},
-		{"meeting", "Demo de equipos para la junta directiva", 3, false},
-		{"task", "Enviar ficha técnica de access points", 0, false},
-		{"email", "Seguimiento a cotización enviada", -2, false},
-		{"call", "Revisar factura vencida con tesorería", -5, false},
-		{"meeting", "Visita técnica para cableado", 6, false},
-		{"task", "Preparar propuesta laboratorio de cómputo", 4, false},
-		{"note", "El cliente prefiere entregas los martes", -8, true},
-		{"call", "Confirmar recepción de pedido", -12, true},
-		{"task", "Actualizar lista de precios 2027", 10, false},
-	}
-	for i, a := range acts {
-		out, err := c.call("POST", "/api/activities", obj{"kind": a.kind, "subject": a.subject,
-			"due_at": today.AddDate(0, 0, a.days).Format(time.RFC3339), "contact_id": customerIDs[i%len(customerIDs)]})
-		if err == nil && a.done {
-			_, _ = c.call("PATCH", "/api/activities/"+out["id"].(string), obj{"done": true})
-		}
-	}
-	_, _ = pool.Exec(ctx, `UPDATE audit_log SET created_at = now() - (random() * interval '30 days') WHERE created_at > now() - interval '1 minute'`)
-}
-
-func (c *client) mustList(path string) []obj {
-	req := httptest.NewRequest("GET", path, nil)
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	rec := httptest.NewRecorder()
-	c.h.ServeHTTP(rec, req)
-	var out []obj
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		panic(err)
-	}
-	return out
+	fmt.Printf("Demo lista.\n  Usuario: %s\n  Clave:   %s\n", demo.Email, demo.Password)
+	return nil
 }

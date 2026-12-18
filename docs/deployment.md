@@ -80,3 +80,26 @@ Las migraciones nuevas se aplican al arrancar, cada una en su transacción. Haz 
 - [ ] Respaldos automáticos probados
 - [ ] Usuario demo eliminado o sin seed en producción
 - [ ] Revisar [limitaciones de seguridad conocidas](security.md#limitaciones-conocidas-y-hoja-de-ruta)
+
+## Demo pública: Render + GitHub Pages
+
+Así está publicada la demo de [lfposadac.github.io/orbita-erp](https://lfposadac.github.io/orbita-erp/):
+
+| Pieza | Dónde | Cómo |
+| --- | --- | --- |
+| API Go + PostgreSQL | Render, plan gratuito | [`render.yaml`](../render.yaml) (Blueprint) |
+| App Expo exportada a web | GitHub Pages | [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) |
+
+**API en Render**
+
+1. En Render: **New > Blueprint**, elige el repositorio. Crea `orbita-api` (Docker, desde `backend/`) y `orbita-db` (PostgreSQL 16).
+2. El blueprint genera `JWT_SECRET`, conecta `DATABASE_URL` y activa `DEMO_MODE=true`, `ALLOW_SIGNUP=false` y `CORS_ORIGINS=https://lfposadac.github.io`.
+3. Con `DEMO_MODE` la API borra y recrea la empresa demo en cada arranque (unos 2 segundos), así la demo siempre queda limpia.
+
+Límites del plan gratuito: la API se apaga tras 15 minutos sin tráfico y tarda alrededor de un minuto en despertar (la app lo avisa y espera hasta 2 minutos), y **la base de datos gratuita vence a los 30 días**. Como la demo se recrea sola, al vencer basta con crear otra base (en Render o en un proveedor con plan gratuito permanente como Neon) y cambiar `DATABASE_URL`.
+
+**App web en GitHub Pages**
+
+1. Settings > Pages > Source: **GitHub Actions**. Requiere repositorio público en el plan gratuito de GitHub.
+2. Cada push a `main` que toque `mobile/` publica la app. La URL de la API se toma de la variable de repositorio `API_URL` (Settings > Secrets and variables > Actions > Variables) o, si no existe, de `https://orbita-api.onrender.com`.
+3. `EXPO_BASE_URL=/orbita-erp` hace que los recursos se sirvan bajo la subruta del repositorio, y el `404.html` (copia de `index.html`) permite abrir enlaces directos como `/orbita-erp/autor`.

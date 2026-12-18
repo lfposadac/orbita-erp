@@ -13,7 +13,10 @@ make db      # PostgreSQL 16 en Docker, con bases orbita y orbita_test
 make seed    # empresa demo: demo@orbita.dev / demo-orbita-2026
 make api     # API en http://localhost:8080
 make web     # frontend en http://localhost:5173 (Vite redirige /api a :8080)
+make mobile  # app Expo; en el teléfono usa EXPO_PUBLIC_API_URL=http://<IP-de-tu-PC>:8080
 ```
+
+Para la app desde el navegador en desarrollo, agrega su origen a `CORS_ORIGINS` (por ejemplo `http://localhost:8081`). Desde Expo Go no hace falta CORS.
 
 `make help` lista todos los atajos.
 
