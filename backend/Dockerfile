@@ -15,4 +15,5 @@ COPY --from=build /out/orbita /orbita
 COPY --from=build /out/seed /seed
 USER nonroot:nonroot
 EXPOSE 8080
-ENTRYPOINT ["/orbita"]
+# CMD (no ENTRYPOINT) para poder correr otros binarios: docker compose run --rm api /seed
+CMD ["/orbita"]
