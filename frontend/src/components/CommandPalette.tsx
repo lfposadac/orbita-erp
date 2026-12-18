@@ -5,6 +5,7 @@ import { api, qs } from '../lib/api'
 import { docKindLabel, money } from '../lib/format'
 import type { Contact, Product, SalesDocument } from '../lib/types'
 import { preloadByPath } from '../lib/routes'
+import { t } from '../i18n'
 
 interface Item {
   id: string
@@ -14,14 +15,14 @@ interface Item {
   to: string
 }
 
-const shortcuts: Item[] = [
-  { id: 'nav-home', group: 'Ir a', label: 'Inicio', to: '/' },
-  { id: 'nav-contacts', group: 'Ir a', label: 'Contactos', to: '/contactos' },
-  { id: 'nav-pipeline', group: 'Ir a', label: 'Pipeline', to: '/pipeline' },
-  { id: 'nav-sales', group: 'Ir a', label: 'Ventas', to: '/ventas' },
-  { id: 'nav-products', group: 'Ir a', label: 'Productos', to: '/productos' },
-  { id: 'nav-assistant', group: 'Ir a', label: 'Asistente', to: '/asistente' },
-  { id: 'new-quote', group: 'Crear', label: 'Nueva cotización', to: '/ventas/nueva' },
+const shortcuts = (): Item[] => [
+  { id: 'nav-home', group: t('Ir a'), label: t('Inicio'), to: '/' },
+  { id: 'nav-contacts', group: t('Ir a'), label: t('Contactos'), to: '/contactos' },
+  { id: 'nav-pipeline', group: t('Ir a'), label: t('Pipeline'), to: '/pipeline' },
+  { id: 'nav-sales', group: t('Ir a'), label: t('Ventas'), to: '/ventas' },
+  { id: 'nav-products', group: t('Ir a'), label: t('Productos'), to: '/productos' },
+  { id: 'nav-assistant', group: t('Ir a'), label: t('Asistente'), to: '/asistente' },
+  { id: 'new-quote', group: t('Crear'), label: t('Nueva cotización'), to: '/ventas/nueva' },
 ]
 
 /**
@@ -59,13 +60,13 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
   const items = useMemo<Item[]>(() => {
     const q = deferred.toLowerCase()
-    const nav = shortcuts.filter((s) => !q || s.label.toLowerCase().includes(q))
+    const nav = shortcuts().filter((s) => !q || s.label.toLowerCase().includes(q))
     if (!enabled) return nav
     return [
       ...nav,
-      ...(contacts.data ?? []).map((c) => ({ id: c.id, group: 'Contactos', label: c.name, hint: c.city, to: `/contactos/${c.id}` })),
-      ...(docs.data ?? []).map((d) => ({ id: d.id, group: 'Documentos', label: `${docKindLabel[d.kind]} ${d.number}`, hint: `${d.contact_name}, ${money(d.total)}`, to: `/ventas/${d.id}` })),
-      ...(products.data ?? []).map((p) => ({ id: p.id, group: 'Productos', label: p.name, hint: p.sku, to: `/productos?q=${encodeURIComponent(p.sku)}` })),
+      ...(contacts.data ?? []).map((c) => ({ id: c.id, group: t('Contactos'), label: c.name, hint: c.city, to: `/contactos/${c.id}` })),
+      ...(docs.data ?? []).map((d) => ({ id: d.id, group: t('Documentos'), label: `${docKindLabel(d.kind)} ${d.number}`, hint: `${d.contact_name}, ${money(d.total)}`, to: `/ventas/${d.id}` })),
+      ...(products.data ?? []).map((p) => ({ id: p.id, group: t('Productos'), label: p.name, hint: p.sku, to: `/productos?q=${encodeURIComponent(p.sku)}` })),
     ]
   }, [deferred, enabled, contacts.data, docs.data, products.data])
 
@@ -95,7 +96,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const loading = enabled && (contacts.isFetching || products.isFetching || docs.isFetching)
 
   return (
-    <dialog ref={ref} className="palette" onClose={onClose} aria-label="Buscar en Órbita" onClick={(e) => e.target === ref.current && onClose()}>
+    <dialog ref={ref} className="palette" onClose={onClose} aria-label={t('Buscar en Órbita')} onClick={(e) => e.target === ref.current && onClose()}>
       {open && (
         <div onKeyDown={onKeyDown}>
           <input
@@ -105,8 +106,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
               setQuery(e.target.value)
               setActive(0)
             }}
-            placeholder="Busca clientes, facturas, productos o pantallas…"
-            aria-label="Buscar"
+            placeholder={t('Busca clientes, facturas, productos o pantallas…')}
+            aria-label={t('Buscar')}
             role="combobox"
             aria-expanded="true"
             aria-controls="palette-list"
@@ -122,13 +123,13 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                 <ItemRow key={`${it.group}-${it.id}`} header={header} item={it} selected={i === selected} onHover={() => setActive(i)} onPick={() => go(it)} />
               )
             })}
-            {items.length === 0 && <li className="group" role="presentation">Sin resultados para “{deferred}”.</li>}
-            {loading && <li className="group" role="presentation">Buscando…</li>}
+            {items.length === 0 && <li className="group" role="presentation">{t('Sin resultados para “{q}”.', { q: deferred })}</li>}
+            {loading && <li className="group" role="presentation">{t('Buscando…')}</li>}
           </ul>
           <div className="hint" aria-hidden="true">
-            <span><kbd>↑</kbd> <kbd>↓</kbd> moverse</span>
-            <span><kbd>Enter</kbd> abrir</span>
-            <span><kbd>Esc</kbd> cerrar</span>
+            <span><kbd>↑</kbd> <kbd>↓</kbd> {t('moverse')}</span>
+            <span><kbd>Enter</kbd> {t('abrir')}</span>
+            <span><kbd>Esc</kbd> {t('cerrar')}</span>
           </div>
         </div>
       )}

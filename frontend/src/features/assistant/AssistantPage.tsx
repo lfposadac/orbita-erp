@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { PageHead } from '../../components/Layout'
 import { SafeMarkdown } from '../../components/SafeMarkdown'
+import { t } from '../../i18n'
 
 interface Msg {
   role: 'user' | 'assistant'
@@ -10,22 +11,22 @@ interface Msg {
   steps?: { tool: string; ok: boolean }[]
 }
 
-const toolLabel: Record<string, string> = {
-  resumen_ventas: 'ventas',
-  productos_mas_vendidos: 'productos',
-  embudo_ventas: 'pipeline',
-  stock_bajo: 'inventario',
-  facturas_vencidas: 'cartera',
-  resumen_clientes: 'clientes',
-  actividades_pendientes: 'actividades',
-}
+const toolLabel = (): Record<string, string> => ({
+  resumen_ventas: t('ventas'),
+  productos_mas_vendidos: t('productos'),
+  embudo_ventas: t('pipeline'),
+  stock_bajo: t('inventario'),
+  facturas_vencidas: t('cartera'),
+  resumen_clientes: t('clientes'),
+  actividades_pendientes: t('actividades'),
+})
 
-const suggestions = [
-  '¿Cuánto vendimos este mes y quién vendió más?',
-  '¿Qué facturas están vencidas y cuánto suman?',
-  '¿Qué productos debo reponer?',
-  '¿Cuáles son mis 5 mejores clientes?',
-  '¿Cómo está el pipeline y cuánto esperamos cerrar?',
+const suggestions = () => [
+  t('¿Cuánto vendimos este mes y quién vendió más?'),
+  t('¿Qué facturas están vencidas y cuánto suman?'),
+  t('¿Qué productos debo reponer?'),
+  t('¿Cuáles son mis 5 mejores clientes?'),
+  t('¿Cómo está el pipeline y cuánto esperamos cerrar?'),
 ]
 
 export default function AssistantPage() {
@@ -40,7 +41,7 @@ export default function AssistantPage() {
         messages: history.map(({ role, content }) => ({ role, content })),
       }),
     onSuccess: (r) => setMessages((m) => [...m, { role: 'assistant', content: r.answer, steps: r.steps }]),
-    onError: (e) => setMessages((m) => [...m, { role: 'assistant', content: `No pude responder: ${e.message}` }]),
+    onError: (e) => setMessages((m) => [...m, { role: 'assistant', content: t('No pude responder: {error}', { error: e.message }) }]),
   })
 
   useEffect(() => {
@@ -63,12 +64,11 @@ export default function AssistantPage() {
   if (status.data && !status.data.enabled) {
     return (
       <>
-        <PageHead title="Asistente" />
+        <PageHead title={t('Asistente')} />
         <div className="panel panel-body stack" style={{ maxWidth: 680 }}>
-          <h2>El asistente no está configurado</h2>
+          <h2>{t('El asistente no está configurado')}</h2>
           <p>
-            Órbita funciona con cualquier modelo compatible con la API de OpenAI. Para activarlo, define estas variables en el servidor y
-            reinícialo:
+            {t('Órbita funciona con cualquier modelo compatible con la API de OpenAI. Para activarlo, define estas variables en el servidor y reinícialo:')}
           </p>
           <pre className="small" style={{ background: 'var(--bg)', border: '1px solid var(--line)', padding: 12, overflowX: 'auto' }}>
             {`# Local y gratis, con Ollama
@@ -80,7 +80,7 @@ AI_BASE_URL=https://api.openai.com/v1
 AI_API_KEY=...
 AI_MODEL=gpt-4o-mini`}
           </pre>
-          <p className="muted small">El resto del sistema funciona igual sin asistente.</p>
+          <p className="muted small">{t('El resto del sistema funciona igual sin asistente.')}</p>
         </div>
       </>
     )
@@ -88,14 +88,14 @@ AI_MODEL=gpt-4o-mini`}
 
   return (
     <>
-      <PageHead title="Asistente" subtitle={`Pregunta por tus ventas, cartera, inventario o pipeline. Solo consulta datos; nunca modifica nada.${status.data?.model ? ` Modelo: ${status.data.model}.` : ''}`} />
+      <PageHead title={t('Asistente')} subtitle={t('Pregunta por tus ventas, cartera, inventario o pipeline. Solo consulta datos; nunca modifica nada.') + (status.data?.model ? ' ' + t('Modelo: {model}.', { model: status.data.model }) : '')} />
       <div className="chat">
         <div className="chat-log" ref={logRef} aria-live="polite">
           {messages.length === 0 && (
             <div className="stack" style={{ margin: 'auto', maxWidth: 560, textAlign: 'center' }}>
-              <h2>¿Qué quieres saber de tu negocio?</h2>
+              <h2>{t('¿Qué quieres saber de tu negocio?')}</h2>
               <div className="suggestions" style={{ justifyContent: 'center' }}>
-                {suggestions.map((s) => (
+                {suggestions().map((s) => (
                   <button key={s} onClick={() => ask(s)}>
                     {s}
                   </button>
@@ -107,16 +107,16 @@ AI_MODEL=gpt-4o-mini`}
             <div key={i} className={`msg ${m.role}`}>
               {m.role === 'assistant' ? <SafeMarkdown>{m.content}</SafeMarkdown> : m.content}
               {m.steps && m.steps.length > 0 && (
-                <div className="steps">Consultó: {[...new Set(m.steps.map((s) => toolLabel[s.tool] ?? s.tool))].join(', ')}</div>
+                <div className="steps">{t('Consultó: {tools}', { tools: [...new Set(m.steps.map((s) => toolLabel()[s.tool] ?? s.tool))].join(', ') })}</div>
               )}
             </div>
           ))}
-          {chat.isPending && <div className="msg assistant muted">Consultando tus datos…</div>}
+          {chat.isPending && <div className="msg assistant muted">{t('Consultando tus datos…')}</div>}
         </div>
         <form className="chat-form" onSubmit={submit}>
-          <input className="input" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Escribe tu pregunta…" aria-label="Pregunta para el asistente" maxLength={4000} />
+          <input className="input" value={input} onChange={(e) => setInput(e.target.value)} placeholder={t('Escribe tu pregunta…')} aria-label={t('Pregunta para el asistente')} maxLength={4000} />
           <button className="btn primary" disabled={chat.isPending || !input.trim()}>
-            Preguntar
+            {t('Preguntar')}
           </button>
         </form>
       </div>

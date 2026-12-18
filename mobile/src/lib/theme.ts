@@ -32,6 +32,5 @@ export const c = {
   sun: '#ec4899',
 }
 
-export const gradient = ['#8b5cf6', '#c026d3', '#ec4899'] as const
 export const radius = { s: 0, m: 0 }
 export const space = { xs: 4, s: 8, m: 12, l: 16, xl: 24 }

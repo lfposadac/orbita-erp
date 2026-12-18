@@ -3,11 +3,13 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
-import { date, docKindLabel, money, num, today } from '../../lib/format'
+import { date, docKindLabel, money, num, pct, today } from '../../lib/format'
 import type { SalesDocument } from '../../lib/types'
-import { ErrorBox, Field, Modal, StatusBadge, useToast, Skeleton } from '../../components/ui'
+import { BackLink, ErrorBox, Field, Modal, StatusBadge, useToast, Skeleton } from '../../components/ui'
+import { t } from '../../i18n'
 
-const methodLabel: Record<string, string> = { transfer: 'Transferencia', cash: 'Efectivo', card: 'Tarjeta', other: 'Otro' }
+const methodLabel = (): Record<string, string> => ({ transfer: t('Transferencia'), cash: t('Efectivo'), card: t('Tarjeta'), other: t('Otro') })
+const backLabel = (kind: string) => (kind === 'invoice' ? t('Volver a facturas') : kind === 'order' ? t('Volver a pedidos') : t('Volver a cotizaciones'))
 
 export default function DocumentDetailPage() {
   const { id = '' } = useParams()
@@ -44,58 +46,56 @@ export default function DocumentDetailPage() {
   return (
     <div className="stack">
       <div className="row no-print">
-        <Link to={`/ventas?kind=${d.kind}`} className="small">
-          Volver a {docKindLabel[d.kind]?.toLowerCase()}s
-        </Link>
+        <BackLink to={`/ventas?kind=${d.kind}`} label={backLabel(d.kind)} />
         <span className="spacer" />
         <button className="btn" onClick={() => window.print()}>
-          Imprimir o PDF
+          {t('Imprimir o PDF')}
         </button>
         {can.write && (
           <>
             {editable && (
               <Link className="btn" to={`/ventas/${d.id}/editar`}>
-                Editar
+                {t('Editar')}
               </Link>
             )}
             {d.kind === 'quote' && d.status === 'draft' && (
-              <button className="btn" disabled={busy} onClick={() => run('status', 'Marcada como enviada', { status: 'sent' })}>
-                Marcar enviada
+              <button className="btn" disabled={busy} onClick={() => run('status', t('Marcada como enviada'), { status: 'sent' })}>
+                {t('Marcar enviada')}
               </button>
             )}
             {d.kind === 'quote' && (d.status === 'draft' || d.status === 'sent') && (
-              <button className="btn danger" disabled={busy} onClick={() => run('status', 'Cotización rechazada', { status: 'rejected' })}>
-                Rechazada
+              <button className="btn danger" disabled={busy} onClick={() => run('status', t('Cotización rechazada'), { status: 'rejected' })}>
+                {t('Rechazada')}
               </button>
             )}
             {d.kind === 'quote' && ['draft', 'sent', 'accepted'].includes(d.status) && (
-              <button className="btn primary" disabled={busy} onClick={() => run('convert', 'Pedido creado; el inventario ya se descontó')}>
-                Convertir en pedido
+              <button className="btn primary" disabled={busy} onClick={() => run('convert', t('Pedido creado; el inventario ya se descontó'))}>
+                {t('Convertir en pedido')}
               </button>
             )}
             {d.kind === 'order' && d.status === 'confirmed' && (
-              <button className="btn" disabled={busy} onClick={() => run('status', 'Pedido entregado', { status: 'delivered' })}>
-                Marcar entregado
+              <button className="btn" disabled={busy} onClick={() => run('status', t('Pedido entregado'), { status: 'delivered' })}>
+                {t('Marcar entregado')}
               </button>
             )}
             {d.kind === 'order' && ['confirmed', 'delivered'].includes(d.status) && (
               <>
-                <button className="btn danger" disabled={busy} onClick={() => confirm('¿Anular el pedido? El inventario se devuelve.') && run('cancel', 'Pedido anulado')}>
-                  Anular
+                <button className="btn danger" disabled={busy} onClick={() => confirm(t('¿Anular el pedido? El inventario se devuelve.')) && run('cancel', t('Pedido anulado'))}>
+                  {t('Anular')}
                 </button>
-                <button className="btn primary" disabled={busy} onClick={() => run('convert', 'Factura emitida', { due_days: 30 })}>
-                  Facturar
+                <button className="btn primary" disabled={busy} onClick={() => run('convert', t('Factura emitida'), { due_days: 30 })}>
+                  {t('Facturar')}
                 </button>
               </>
             )}
             {d.kind === 'invoice' && d.status === 'issued' && (
-              <button className="btn danger" disabled={busy} onClick={() => confirm('¿Anular la factura? El pedido vuelve a quedar por facturar.') && run('cancel', 'Factura anulada')}>
-                Anular
+              <button className="btn danger" disabled={busy} onClick={() => confirm(t('¿Anular la factura? El pedido vuelve a quedar por facturar.')) && run('cancel', t('Factura anulada'))}>
+                {t('Anular')}
               </button>
             )}
             {d.kind === 'invoice' && ['issued', 'partial'].includes(d.status) && (
               <button className="btn primary" onClick={() => setPaying(true)}>
-                Registrar pago
+                {t('Registrar pago')}
               </button>
             )}
           </>
@@ -104,10 +104,10 @@ export default function DocumentDetailPage() {
 
       {d.related && d.related.length > 0 && (
         <div className="timeline no-print">
-          <span className="muted">Relacionado:</span>
+          <span className="muted">{t('Relacionado:')}</span>
           {d.related.map((r) => (
             <Link key={r.id} to={`/ventas/${r.id}`} className="badge brand mono">
-              {docKindLabel[r.kind]} {r.number}
+              {docKindLabel(r.kind)} {r.number}
             </Link>
           ))}
         </div>
@@ -116,7 +116,7 @@ export default function DocumentDetailPage() {
       <article className="doc-sheet">
         <div className="doc-top">
           <div>
-            <div className="muted">{docKindLabel[d.kind]}</div>
+            <div className="muted">{docKindLabel(d.kind)}</div>
             <div className="doc-number">{d.number}</div>
             <div style={{ marginTop: 6 }}>
               <StatusBadge status={d.status} overdue={d.overdue} />
@@ -124,32 +124,32 @@ export default function DocumentDetailPage() {
           </div>
           <div className="right">
             <strong>{me?.company}</strong>
-            <div className="small muted">Emitida el {date(d.issue_date)}</div>
+            <div className="small muted">{t('Emitida el {date}', { date: date(d.issue_date) })}</div>
             {d.due_date && (
               <div className="small muted">
-                {d.kind === 'invoice' ? 'Vence' : d.kind === 'quote' ? 'Válida hasta' : 'Entrega'} {date(d.due_date)}
+                {d.kind === 'invoice' ? t('Vence') : d.kind === 'quote' ? t('Válida hasta') : t('Entrega')} {date(d.due_date)}
               </div>
             )}
-            <div className="small muted">Vendedor: {d.owner_name}</div>
+            <div className="small muted">{t('Vendedor: {name}', { name: d.owner_name })}</div>
           </div>
         </div>
         <div style={{ marginBottom: 20 }}>
-          <div className="muted small">Cliente</div>
+          <div className="muted small">{t('Cliente')}</div>
           <Link to={`/contactos/${d.contact_id}`} className="cell-main">
             {d.contact_name}
           </Link>
-          {d.contact_tax_id && <div className="small">NIT {d.contact_tax_id}</div>}
+          {d.contact_tax_id && <div className="small">{t('NIT')} {d.contact_tax_id}</div>}
         </div>
 
         <table>
           <thead>
             <tr>
-              <th>Descripción</th>
-              <th className="num">Cant.</th>
-              <th className="num">Precio</th>
-              <th className="num">Desc.</th>
-              <th className="num">IVA</th>
-              <th className="num">Subtotal</th>
+              <th>{t('Descripción')}</th>
+              <th className="num">{t('Cant.')}</th>
+              <th className="num">{t('Precio')}</th>
+              <th className="num">{t('Desc.')}</th>
+              <th className="num">{t('IVA')}</th>
+              <th className="num">{t('Subtotal')}</th>
             </tr>
           </thead>
           <tbody>
@@ -161,8 +161,8 @@ export default function DocumentDetailPage() {
                 </td>
                 <td className="num">{num(l.qty)}</td>
                 <td className="num nowrap">{money(l.unit_price)}</td>
-                <td className="num">{l.discount_pct ? `${num(l.discount_pct)} %` : '—'}</td>
-                <td className="num">{num(l.tax_rate)} %</td>
+                <td className="num">{l.discount_pct ? pct(l.discount_pct) : '—'}</td>
+                <td className="num">{pct(l.tax_rate)}</td>
                 <td className="num nowrap">{money(l.subtotal)}</td>
               </tr>
             ))}
@@ -170,13 +170,13 @@ export default function DocumentDetailPage() {
         </table>
 
         <div className="doc-totals">
-          <div><span>Subtotal</span><span>{money(d.subtotal)}</span></div>
-          <div><span>IVA</span><span>{money(d.tax_total)}</span></div>
-          <div className="grand"><span>Total</span><span>{money(d.total)}</span></div>
+          <div><span>{t('Subtotal')}</span><span>{money(d.subtotal)}</span></div>
+          <div><span>{t('IVA')}</span><span>{money(d.tax_total)}</span></div>
+          <div className="grand"><span>{t('Total')}</span><span>{money(d.total)}</span></div>
           {d.kind === 'invoice' && d.paid_total > 0 && (
             <>
-              <div className="muted"><span>Pagado</span><span>{money(d.paid_total)}</span></div>
-              <div><strong>Saldo</strong><strong>{money(d.balance)}</strong></div>
+              <div className="muted"><span>{t('Pagado')}</span><span>{money(d.paid_total)}</span></div>
+              <div><strong>{t('Saldo')}</strong><strong>{money(d.balance)}</strong></div>
             </>
           )}
         </div>
@@ -185,13 +185,13 @@ export default function DocumentDetailPage() {
 
       {d.kind === 'invoice' && d.payments && d.payments.length > 0 && (
         <section className="panel no-print">
-          <div className="panel-head"><h2>Pagos recibidos</h2></div>
+          <div className="panel-head"><h2>{t('Pagos recibidos')}</h2></div>
           <ul className="panel-list">
             {d.payments.map((p) => (
               <li key={p.id}>
                 <span>
-                  {date(p.paid_at)}, {methodLabel[p.method] ?? p.method}
-                  {p.reference && <span className="muted"> (ref. {p.reference})</span>}
+                  {date(p.paid_at)}, {methodLabel()[p.method] ?? p.method}
+                  {p.reference && <span className="muted"> ({t('ref.')} {p.reference})</span>}
                 </span>
                 <strong>{money(p.amount)}</strong>
               </li>
@@ -215,7 +215,7 @@ function PaymentForm(props: { doc: SalesDocument; onClose: () => void; onDone: (
     mutationFn: () => api.post<SalesDocument>(`/documents/${props.doc.id}/payments`, { amount, method, reference, paid_at: paidAt }),
     onSuccess: (d) => {
       props.onDone()
-      toast(d.status === 'paid' ? 'Factura pagada por completo' : `Pago registrado. Saldo: ${money(d.balance)}`)
+      toast(d.status === 'paid' ? t('Factura pagada por completo') : t('Pago registrado. Saldo: {balance}', { balance: money(d.balance) }))
       props.onClose()
     },
   })
@@ -223,29 +223,29 @@ function PaymentForm(props: { doc: SalesDocument; onClose: () => void; onDone: (
     <Modal
       open
       onClose={props.onClose}
-      title={`Pago de ${props.doc.number}`}
+      title={t('Pago de {number}', { number: props.doc.number })}
       footer={
         <>
-          <button className="btn" onClick={props.onClose}>Cancelar</button>
-          <button className="btn primary" disabled={save.isPending || amount <= 0} onClick={() => save.mutate()}>Registrar pago</button>
+          <button className="btn" onClick={props.onClose}>{t('Cancelar')}</button>
+          <button className="btn primary" disabled={save.isPending || amount <= 0} onClick={() => save.mutate()}>{t('Registrar pago')}</button>
         </>
       }
     >
       <div className="form-grid">
         <div className="full"><ErrorBox error={save.error} /></div>
-        <Field label="Monto" hint={`Saldo pendiente: ${money(props.doc.balance)}`}>
+        <Field label={t('Monto')} hint={t('Saldo pendiente: {balance}', { balance: money(props.doc.balance) })}>
           <input className="input" type="number" min={0} step="any" max={props.doc.balance} value={amount} onChange={(e) => setAmount(Number(e.target.value))} />
         </Field>
-        <Field label="Fecha">
+        <Field label={t('Fecha')}>
           <input className="input" type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} />
         </Field>
-        <Field label="Método">
+        <Field label={t('Método')}>
           <select className="input" value={method} onChange={(e) => setMethod(e.target.value)}>
-            {Object.entries(methodLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            {Object.entries(methodLabel()).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </Field>
-        <Field label="Referencia">
-          <input className="input" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="N.º de transacción" />
+        <Field label={t('Referencia')}>
+          <input className="input" value={reference} onChange={(e) => setReference(e.target.value)} placeholder={t('N.º de transacción')} />
         </Field>
       </div>
     </Modal>

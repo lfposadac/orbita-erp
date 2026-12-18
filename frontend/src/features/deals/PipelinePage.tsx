@@ -3,11 +3,14 @@ import { Link } from 'react-router'
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
-import { dateShort, moneyShort } from '../../lib/format'
+import { dateShort, moneyShort, stageLabel } from '../../lib/format'
 import type { Contact, Deal, Stage, User } from '../../lib/types'
 import { PageHead } from '../../components/Layout'
 import { ErrorBox, Field, Modal, Skeleton, useToast } from '../../components/ui'
 import { IconPlus } from '../../components/icons'
+import { t } from '../../i18n'
+
+const COLUMN_PREVIEW = 4
 
 export default function PipelinePage() {
   const { can } = useAuth()
@@ -16,6 +19,9 @@ export default function PipelinePage() {
   const [editing, setEditing] = useState<Deal | 'new' | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
+  // Cada columna muestra pocas tarjetas y se despliega bajo demanda: menos scroll.
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const toggle = (id: string) => setExpanded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
 
   const [stages, deals] = useQueries({
     queries: [
@@ -43,7 +49,7 @@ export default function PipelinePage() {
     },
   })
 
-  if (stages.isLoading || deals.isLoading) return <div className="panel"><Skeleton rows={6} label="Cargando pipeline…" /></div>
+  if (stages.isLoading || deals.isLoading) return <div className="panel"><Skeleton rows={6} label={t('Cargando pipeline…')} /></div>
   const error = stages.error ?? deals.error
   if (error) return <ErrorBox error={error} />
 
@@ -54,10 +60,10 @@ export default function PipelinePage() {
 
   return (
     <>
-      <PageHead title="Pipeline" subtitle={`${moneyShort(openTotal)} en negocios abiertos. Arrastra una tarjeta para cambiarla de etapa.`}>
+      <PageHead title={t('Pipeline')} subtitle={t('{amount} en negocios abiertos. Arrastra una tarjeta para cambiarla de etapa.', { amount: moneyShort(openTotal) })}>
         {can.write && (
           <button className="btn primary" onClick={() => setEditing('new')}>
-            <IconPlus width={16} aria-hidden="true" /> Nuevo negocio
+            <IconPlus width={16} aria-hidden="true" /> {t('Nuevo negocio')}
           </button>
         )}
       </PageHead>
@@ -69,7 +75,7 @@ export default function PipelinePage() {
             <section
               key={s.id}
               className={`column${s.is_won ? ' won' : s.is_lost ? ' lost' : ''}${over === s.id ? ' drop' : ''}`}
-              aria-label={s.name}
+              aria-label={stageLabel(s.name)}
               onDragOver={(e) => {
                 if (!can.write) return
                 e.preventDefault()
@@ -84,12 +90,12 @@ export default function PipelinePage() {
               }}
             >
               <div className="column-head">
-                <h3>{s.name}</h3>
+                <h3>{stageLabel(s.name)}</h3>
                 <span>
                   {moneyShort(total)} ({items.length})
                 </span>
               </div>
-              {items.map((d) => (
+              {(expanded.has(s.id) ? items : items.slice(0, COLUMN_PREVIEW)).map((d) => (
                 <article
                   key={d.id}
                   className="card"
@@ -113,6 +119,11 @@ export default function PipelinePage() {
                   </div>
                 </article>
               ))}
+              {items.length > COLUMN_PREVIEW && (
+                <button type="button" className="btn ghost small column-more" aria-expanded={expanded.has(s.id)} onClick={() => toggle(s.id)}>
+                  {expanded.has(s.id) ? t('Ver menos') : t('Ver {n} más', { n: items.length - COLUMN_PREVIEW })}
+                </button>
+              )}
             </section>
           )
         })}
@@ -145,7 +156,7 @@ function DealForm(props: { deal?: Deal; stages: Stage[]; onClose: () => void }) 
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['deals'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
-      toast(d ? 'Negocio actualizado' : 'Negocio creado')
+      toast(d ? t('Negocio actualizado') : t('Negocio creado'))
       props.onClose()
     },
   })
@@ -153,7 +164,7 @@ function DealForm(props: { deal?: Deal; stages: Stage[]; onClose: () => void }) 
     mutationFn: () => api.del(`/deals/${d!.id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['deals'] })
-      toast('Negocio eliminado')
+      toast(t('Negocio eliminado'))
       props.onClose()
     },
   })
@@ -169,19 +180,19 @@ function DealForm(props: { deal?: Deal; stages: Stage[]; onClose: () => void }) 
     <Modal
       open
       onClose={props.onClose}
-      title={d ? 'Editar negocio' : 'Nuevo negocio'}
+      title={d ? t('Editar negocio') : t('Nuevo negocio')}
       footer={
         <>
           {d && (
-            <button className="btn danger" style={{ marginRight: 'auto' }} onClick={() => confirm('¿Eliminar este negocio?') && remove.mutate()}>
-              Eliminar
+            <button className="btn danger" style={{ marginRight: 'auto' }} onClick={() => confirm(t('¿Eliminar este negocio?')) && remove.mutate()}>
+              {t('Eliminar')}
             </button>
           )}
           <button className="btn" onClick={props.onClose}>
-            Cancelar
+            {t('Cancelar')}
           </button>
           <button className="btn primary" form="deal-form" disabled={save.isPending}>
-            Guardar
+            {t('Guardar')}
           </button>
         </>
       }
@@ -190,24 +201,24 @@ function DealForm(props: { deal?: Deal; stages: Stage[]; onClose: () => void }) 
         <div className="full">
           <ErrorBox error={save.error ?? remove.error} />
         </div>
-        <Field label="Título" full>
+        <Field label={t('Título')} full>
           <input className="input" required value={form.title} onChange={set('title')} />
         </Field>
-        <Field label="Valor estimado">
+        <Field label={t('Valor estimado')}>
           <input className="input" type="number" min={0} step="any" value={form.value} onChange={set('value')} />
         </Field>
-        <Field label="Etapa">
+        <Field label={t('Etapa')}>
           <select className="input" value={form.stage_id} onChange={set('stage_id')}>
             {props.stages.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name} ({s.probability} %)
+                {stageLabel(s.name)} ({s.probability} %)
               </option>
             ))}
           </select>
         </Field>
-        <Field label="Cliente">
+        <Field label={t('Cliente')}>
           <select className="input" value={form.contact_id} onChange={set('contact_id')}>
-            <option value="">Sin cliente</option>
+            <option value="">{t('Sin cliente')}</option>
             {contacts.data?.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -215,12 +226,12 @@ function DealForm(props: { deal?: Deal; stages: Stage[]; onClose: () => void }) 
             ))}
           </select>
         </Field>
-        <Field label="Cierre esperado">
+        <Field label={t('Cierre esperado')}>
           <input className="input" type="date" value={form.expected_close} onChange={set('expected_close')} />
         </Field>
-        <Field label="Responsable" full>
+        <Field label={t('Responsable')} full>
           <select className="input" value={form.owner_id} onChange={set('owner_id')}>
-            <option value="">Yo</option>
+            <option value="">{t('Yo')}</option>
             {users.data
               ?.filter((u) => u.active)
               .map((u) => (

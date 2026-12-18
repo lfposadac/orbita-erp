@@ -4,21 +4,32 @@ Base: `/api`. Todas las respuestas son JSON. Los errores tienen la forma `{"erro
 
 ## Autenticación
 
-Las rutas protegidas requieren `Authorization: Bearer <token>`. El token se obtiene con registro o inicio de sesión y dura `TOKEN_TTL` (12 h por defecto).
+Patrón **access token + refresh token**:
+
+- El **access token** es un JWT HS256 de vida corta (`ACCESS_TOKEN_TTL`, 15 min). Va en `Authorization: Bearer <access_token>` en cada petición. Lleva `sid`, el id de la sesión: si la sesión se cierra, el access token deja de servir aunque no haya vencido.
+- El **refresh token** es un valor opaco de 256 bits. Solo se envía a `/auth/refresh` y `/auth/logout`. Rota en cada uso; presentar uno ya usado revoca la sesión completa. Caduca tras `REFRESH_TOKEN_TTL` sin uso (24 h) y la sesión tiene una vida máxima de `SESSION_MAX_TTL` (7 días).
 
 | Método | Ruta | Descripción |
 | --- | --- | --- |
 | `POST` | `/auth/signup` | Crea empresa + usuario dueño + etapas por defecto. Desactivable con `ALLOW_SIGNUP=false`. |
-| `POST` | `/auth/login` | Devuelve `{token, user}`. |
+| `POST` | `/auth/login` | Abre sesión. Devuelve el par de tokens y el usuario. |
+| `POST` | `/auth/refresh` | `{refresh_token}` → par nuevo (el anterior queda usado). 401 si es inválido, vencido o reutilizado. |
+| `POST` | `/auth/logout` | `{refresh_token}` → 204. Revoca la sesión en el servidor. |
 | `GET` | `/me` | Usuario actual y datos de la empresa (moneda, IVA). |
 
-Las dos primeras tienen límite de 10 intentos cada 5 minutos por IP.
+`signup` y `login` tienen un límite de 10 intentos cada 5 minutos por IP (más 20 fallos por cuenta cada 15 minutos); `refresh` y `logout`, 60 cada 5 minutos. Las respuestas con tokens llevan `Cache-Control: no-store`.
+
+Los errores se devuelven en el idioma de `Accept-Language` (español o inglés; español por defecto) y la respuesta lo indica con `Content-Language`.
 
 ```bash
 curl -s localhost:8080/api/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email":"demo@orbita.dev","password":"demo-orbita-2026"}'
-# {"token":"eyJ...","user":{"id":"…","name":"Valentina Ríos","role":"owner","company":"Andina Tech Supply","currency":"COP","tax_rate":19,…}}
+# {"access_token":"eyJ...","token_type":"Bearer","expires_at":"2026-12-18T22:15:00Z",
+#  "refresh_token":"Qx3…(43 caracteres)","refresh_expires_at":"2026-12-19T22:00:00Z",
+#  "user":{"id":"…","name":"Valentina Ríos","role":"owner","company":"Andina Tech Supply","currency":"COP","tax_rate":19,…}}
+
+curl -s localhost:8080/api/auth/refresh -H 'Content-Type: application/json' -d '{"refresh_token":"Qx3…"}'
 ```
 
 ## Roles

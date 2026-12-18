@@ -6,7 +6,8 @@ import { useAuth } from '../../lib/auth'
 import { money } from '../../lib/format'
 import type { Contact, Product, SalesDocument } from '../../lib/types'
 import { PageHead } from '../../components/Layout'
-import { ErrorBox, Field, Segmented, useToast, Skeleton } from '../../components/ui'
+import { BackLink, ErrorBox, Field, Segmented, useToast, Skeleton } from '../../components/ui'
+import { t } from '../../i18n'
 
 interface LineDraft {
   key: number
@@ -65,8 +66,8 @@ function Editor({ doc }: { doc?: SalesDocument }) {
 
   const totals = lines.reduce(
     (acc, l) => {
-      const t = lineTotals(l)
-      return { sub: acc.sub + t.sub, tax: acc.tax + t.tax }
+      const lt = lineTotals(l)
+      return { sub: acc.sub + lt.sub, tax: acc.tax + lt.tax }
     },
     { sub: 0, tax: 0 },
   )
@@ -99,7 +100,7 @@ function Editor({ doc }: { doc?: SalesDocument }) {
       qc.invalidateQueries({ queryKey: ['documents'] })
       qc.invalidateQueries({ queryKey: ['products'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
-      toast(`${d.number} guardado`)
+      toast(t('{number} guardado', { number: d.number }))
       nav(`/ventas/${d.id}`, { replace: true })
     },
   })
@@ -111,12 +112,13 @@ function Editor({ doc }: { doc?: SalesDocument }) {
 
   return (
     <form onSubmit={submit}>
-      <PageHead title={doc ? `Editar ${doc.number}` : kind === 'quote' ? 'Nueva cotización' : 'Nuevo pedido'} subtitle={kind === 'order' ? 'Un pedido descuenta inventario al guardarse.' : 'Una cotización no mueve inventario.'}>
+      <BackLink to={doc ? `/ventas/${doc.id}` : '/ventas'} label={doc ? t('Volver al documento') : t('Volver a ventas')} />
+      <PageHead title={doc ? t('Editar {number}', { number: doc.number }) : kind === 'quote' ? t('Nueva cotización') : t('Nuevo pedido')} subtitle={kind === 'order' ? t('Un pedido descuenta inventario al guardarse.') : t('Una cotización no mueve inventario.')}>
         <button type="button" className="btn" onClick={() => nav(-1)}>
-          Cancelar
+          {t('Cancelar')}
         </button>
         <button className="btn primary" disabled={save.isPending || !contactId}>
-          {save.isPending ? 'Guardando…' : kind === 'order' && !doc ? 'Confirmar pedido' : 'Guardar'}
+          {save.isPending ? t('Guardando…') : kind === 'order' && !doc ? t('Confirmar pedido') : t('Guardar')}
         </button>
       </PageHead>
       <div className="stack">
@@ -124,23 +126,23 @@ function Editor({ doc }: { doc?: SalesDocument }) {
         <section className="panel panel-body form-grid">
           {!doc && (
             <div className="field full">
-              <span>Documento</span>
+              <span>{t('Documento')}</span>
               <div>
               <Segmented
-                label="Tipo de documento"
+                label={t('Tipo de documento')}
                 value={kind}
                 onChange={setKind}
                 options={[
-                  { value: 'quote', label: 'Cotización' },
-                  { value: 'order', label: 'Pedido directo' },
+                  { value: 'quote', label: t('Cotización') },
+                  { value: 'order', label: t('Pedido directo') },
                 ]}
               />
               </div>
             </div>
           )}
-          <Field label="Cliente">
+          <Field label={t('Cliente')}>
             <select className="input" required value={contactId} onChange={(e) => setContactId(e.target.value)}>
-              <option value="">Elige un cliente</option>
+              <option value="">{t('Elige un cliente')}</option>
               {contacts.data?.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -148,7 +150,7 @@ function Editor({ doc }: { doc?: SalesDocument }) {
               ))}
             </select>
           </Field>
-          <Field label={kind === 'quote' ? 'Válida hasta' : 'Fecha de entrega'}>
+          <Field label={kind === 'quote' ? t('Válida hasta') : t('Fecha de entrega')}>
             <input className="input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
           </Field>
         </section>
@@ -157,12 +159,12 @@ function Editor({ doc }: { doc?: SalesDocument }) {
           <table className="lines-editor">
             <thead>
               <tr>
-                <th style={{ width: '34%' }}>Producto o descripción</th>
-                <th className="num">Cant.</th>
-                <th className="num">Precio</th>
-                <th className="num">Desc. %</th>
-                <th className="num">IVA %</th>
-                <th className="num">Subtotal</th>
+                <th style={{ width: '34%' }}>{t('Producto o descripción')}</th>
+                <th className="num">{t('Cant.')}</th>
+                <th className="num">{t('Precio')}</th>
+                <th className="num">{t('Desc. %')}</th>
+                <th className="num">{t('IVA %')}</th>
+                <th className="num">{t('Subtotal')}</th>
                 <th />
               </tr>
             </thead>
@@ -173,8 +175,8 @@ function Editor({ doc }: { doc?: SalesDocument }) {
                 return (
                   <tr key={l.key}>
                     <td>
-                      <select className="input" value={l.product_id} onChange={(e) => pickProduct(l.key, e.target.value)} aria-label={`Producto línea ${i + 1}`}>
-                        <option value="">Línea libre (sin producto)</option>
+                      <select className="input" value={l.product_id} onChange={(e) => pickProduct(l.key, e.target.value)} aria-label={t('Producto línea {n}', { n: i + 1 })}>
+                        <option value="">{t('Línea libre (sin producto)')}</option>
                         {products.data
                           ?.filter((x) => x.active)
                           .map((x) => (
@@ -183,21 +185,21 @@ function Editor({ doc }: { doc?: SalesDocument }) {
                             </option>
                           ))}
                       </select>
-                      <input className="input" style={{ marginTop: 6 }} placeholder="Descripción" required value={l.description} onChange={(e) => update(l.key, { description: e.target.value })} aria-label={`Descripción línea ${i + 1}`} />
+                      <input className="input" style={{ marginTop: 6 }} placeholder={t('Descripción')} required value={l.description} onChange={(e) => update(l.key, { description: e.target.value })} aria-label={t('Descripción línea {n}', { n: i + 1 })} />
                       {p?.track_stock && (
                         <div className={`small ${short ? 'delta-down' : 'muted'}`} style={{ marginTop: 4 }}>
-                          Disponible: {p.stock}
+                          {t('Disponible: {stock}', { stock: p.stock })}
                         </div>
                       )}
                     </td>
-                    <td><input className="input right" type="number" min={0.01} step="any" value={l.qty} onChange={(e) => update(l.key, { qty: Number(e.target.value) })} aria-label="Cantidad" /></td>
-                    <td><input className="input right" type="number" min={0} step="any" value={l.unit_price} onChange={(e) => update(l.key, { unit_price: Number(e.target.value) })} aria-label="Precio" /></td>
-                    <td><input className="input right" type="number" min={0} max={100} step="any" value={l.discount_pct} onChange={(e) => update(l.key, { discount_pct: Number(e.target.value) })} aria-label="Descuento" /></td>
-                    <td><input className="input right" type="number" min={0} max={100} step="any" value={l.tax_rate} onChange={(e) => update(l.key, { tax_rate: Number(e.target.value) })} aria-label="IVA" /></td>
+                    <td><input className="input right" type="number" min={0.01} step="any" value={l.qty} onChange={(e) => update(l.key, { qty: Number(e.target.value) })} aria-label={t('Cantidad')} /></td>
+                    <td><input className="input right" type="number" min={0} step="any" value={l.unit_price} onChange={(e) => update(l.key, { unit_price: Number(e.target.value) })} aria-label={t('Precio')} /></td>
+                    <td><input className="input right" type="number" min={0} max={100} step="any" value={l.discount_pct} onChange={(e) => update(l.key, { discount_pct: Number(e.target.value) })} aria-label={t('Descuento')} /></td>
+                    <td><input className="input right" type="number" min={0} max={100} step="any" value={l.tax_rate} onChange={(e) => update(l.key, { tax_rate: Number(e.target.value) })} aria-label={t('IVA')} /></td>
                     <td className="num nowrap">{money(lineTotals(l).sub)}</td>
                     <td>
-                      <button type="button" className="btn ghost small" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} aria-label={`Quitar línea ${i + 1}`}>
-                        Quitar
+                      <button type="button" className="btn ghost small" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} aria-label={t('Quitar línea {n}', { n: i + 1 })}>
+                        {t('Quitar')}
                       </button>
                     </td>
                   </tr>
@@ -207,18 +209,18 @@ function Editor({ doc }: { doc?: SalesDocument }) {
           </table>
           <div className="panel-body row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <button type="button" className="btn" onClick={() => setLines((ls) => [...ls, blank(tax)])}>
-              Agregar línea
+              {t('Agregar línea')}
             </button>
             <div className="doc-totals" style={{ marginTop: 0 }}>
-              <div><span>Subtotal</span><span>{money(totals.sub)}</span></div>
-              <div><span>IVA</span><span>{money(totals.tax)}</span></div>
-              <div className="grand"><span>Total</span><span>{money(totals.sub + totals.tax)}</span></div>
+              <div><span>{t('Subtotal')}</span><span>{money(totals.sub)}</span></div>
+              <div><span>{t('IVA')}</span><span>{money(totals.tax)}</span></div>
+              <div className="grand"><span>{t('Total')}</span><span>{money(totals.sub + totals.tax)}</span></div>
             </div>
           </div>
         </section>
 
-        <Field label="Notas para el cliente">
-          <textarea className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Condiciones de pago, tiempos de entrega…" />
+        <Field label={t('Notas para el cliente')}>
+          <textarea className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('Condiciones de pago, tiempos de entrega…')} />
         </Field>
       </div>
     </form>

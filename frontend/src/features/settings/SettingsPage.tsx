@@ -5,15 +5,18 @@ import { useAuth } from '../../lib/auth'
 import { dateTime, roleLabel } from '../../lib/format'
 import type { AuditEntry, Role, User } from '../../lib/types'
 import { PageHead } from '../../components/Layout'
-import { ErrorBox, Field, Modal, useToast } from '../../components/ui'
+import { ErrorBox, Field, Modal, Pager, Tabs, usePaged, useToast } from '../../components/ui'
+import { useSearchParams } from 'react-router'
+import { t } from '../../i18n'
 
-const actionLabel: Record<string, string> = {
-  create: 'creó', update: 'editó', delete: 'eliminó', move: 'movió', convert: 'convirtió', cancel: 'anuló',
-  payment: 'registró pago en', status: 'cambió estado de', adjust: 'ajustó stock de',
-}
-const entityLabel: Record<string, string> = {
-  contact: 'contacto', deal: 'negocio', product: 'producto', quote: 'cotización', order: 'pedido', invoice: 'factura', user: 'usuario', settings: 'configuración',
-}
+const actionLabel = (): Record<string, string> => ({
+  create: t('creó'), update: t('editó'), delete: t('eliminó'), move: t('movió'), convert: t('convirtió'), cancel: t('anuló'),
+  payment: t('registró pago en'), status: t('cambió estado de'), adjust: t('ajustó stock de'),
+})
+const entityLabel = (): Record<string, string> => ({
+  contact: t('contacto'), deal: t('negocio'), product: t('producto'), quote: t('cotización'), order: t('pedido'), invoice: t('factura'), user: t('usuario'), settings: t('configuración'),
+})
+type SettingsTab = 'company' | 'team' | 'audit'
 
 export default function SettingsPage() {
   const { me, can, refresh } = useAuth()
@@ -25,20 +28,25 @@ export default function SettingsPage() {
   const [inviting, setInviting] = useState(false)
 
   const users = useQuery({ queryKey: ['users'], queryFn: () => api.get<User[]>('/users') })
-  const audit = useQuery({ queryKey: ['audit'], queryFn: () => api.get<AuditEntry[]>('/audit?limit=40'), enabled: can.manage })
+  const audit = useQuery({ queryKey: ['audit'], queryFn: () => api.get<AuditEntry[]>('/audit?limit=100'), enabled: can.manage })
+  const auditPage = usePaged(audit.data, 10)
+  const [params, setParams] = useSearchParams()
+  const tabParam = params.get('tab')
+  const tab: SettingsTab = tabParam === 'team' || (tabParam === 'audit' && can.manage) ? tabParam : 'company'
+  const setTab = (v: SettingsTab) => setParams({ tab: v }, { replace: true })
 
   const saveSettings = useMutation({
     mutationFn: () => api.put('/settings', { company, currency, tax_rate: taxRate }),
     onSuccess: async () => {
       await refresh()
-      toast('Configuración guardada')
+      toast(t('Configuración guardada'))
     },
   })
   const updateUser = useMutation({
     mutationFn: ({ id, ...body }: { id: string; role?: Role; active?: boolean }) => api.patch<User>(`/users/${id}`, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['users'] })
-      toast('Usuario actualizado')
+      toast(t('Usuario actualizado'))
     },
     onError: (e) => toast(e.message, 'error'),
   })
@@ -50,37 +58,50 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHead title="Ajustes" subtitle="Empresa, equipo y registro de auditoría." />
-      <div className="stack">
+      <PageHead title={t('Ajustes')} subtitle={t('Empresa, equipo y registro de auditoría.')} />
+      <Tabs
+        label={t('Secciones de ajustes')}
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: 'company', label: t('Empresa') },
+          { id: 'team', label: t('Equipo'), badge: users.data?.length },
+          ...(can.manage ? [{ id: 'audit' as const, label: t('Auditoría') }] : []),
+        ]}
+      />
+      <div className="stack" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} style={{ marginTop: 16 }}>
+        {tab === 'company' && (
         <section className="panel">
-          <div className="panel-head"><h2>Empresa</h2></div>
+          <div className="panel-head"><h2>{t('Empresa')}</h2></div>
           <form className="panel-body form-grid" onSubmit={submit}>
             <div className="full"><ErrorBox error={saveSettings.error} /></div>
-            <Field label="Nombre">
+            <Field label={t('Nombre')}>
               <input className="input" value={company} onChange={(e) => setCompany(e.target.value)} disabled={!can.manage} />
             </Field>
-            <Field label="Moneda" hint="Código ISO de 3 letras: COP, USD, MXN…">
+            <Field label={t('Moneda')} hint={t('Código ISO de 3 letras: COP, USD, MXN…')}>
               <input className="input" value={currency} maxLength={3} onChange={(e) => setCurrency(e.target.value.toUpperCase())} disabled={!can.manage} />
             </Field>
-            <Field label="IVA por defecto %">
+            <Field label={t('IVA por defecto %')}>
               <input className="input" type="number" min={0} max={100} step="any" value={taxRate} onChange={(e) => setTaxRate(Number(e.target.value))} disabled={!can.manage} />
             </Field>
             {can.manage && (
               <div className="full">
-                <button className="btn primary" disabled={saveSettings.isPending}>Guardar</button>
+                <button className="btn primary" disabled={saveSettings.isPending}>{t('Guardar')}</button>
               </div>
             )}
           </form>
         </section>
+        )}
 
+        {tab === 'team' && (
         <section className="panel">
           <div className="panel-head">
-            <h2>Equipo</h2>
-            {can.manage && <button className="btn small" onClick={() => setInviting(true)}>Agregar usuario</button>}
+            <h2>{t('Equipo')}</h2>
+            {can.manage && <button className="btn small" onClick={() => setInviting(true)}>{t('Agregar usuario')}</button>}
           </div>
           <table>
             <thead>
-              <tr><th>Nombre</th><th>Rol</th><th>Estado</th><th /></tr>
+              <tr><th>{t('Nombre')}</th><th>{t('Rol')}</th><th>{t('Estado')}</th><th /></tr>
             </thead>
             <tbody>
               {users.data?.map((u) => {
@@ -93,20 +114,20 @@ export default function SettingsPage() {
                     </td>
                     <td>
                       {locked ? (
-                        roleLabel[u.role]
+                        roleLabel(u.role)
                       ) : (
-                        <select className="input" style={{ maxWidth: 180 }} value={u.role} onChange={(e) => updateUser.mutate({ id: u.id, role: e.target.value as Role })} aria-label={`Rol de ${u.name}`}>
-                          <option value="admin">Administrador</option>
-                          <option value="sales">Ventas</option>
-                          <option value="viewer">Solo lectura</option>
+                        <select className="input" style={{ maxWidth: 180 }} value={u.role} onChange={(e) => updateUser.mutate({ id: u.id, role: e.target.value as Role })} aria-label={t('Rol de {name}', { name: u.name })}>
+                          <option value="admin">{t('Administrador')}</option>
+                          <option value="sales">{t('Ventas')}</option>
+                          <option value="viewer">{t('Solo lectura')}</option>
                         </select>
                       )}
                     </td>
-                    <td>{u.active ? <span className="badge green">Activo</span> : <span className="badge">Inactivo</span>}</td>
+                    <td>{u.active ? <span className="badge green">{t('Activo')}</span> : <span className="badge">{t('Inactivo')}</span>}</td>
                     <td className="right">
                       {!locked && (
                         <button className="btn small" onClick={() => updateUser.mutate({ id: u.id, active: !u.active })}>
-                          {u.active ? 'Desactivar' : 'Reactivar'}
+                          {u.active ? t('Desactivar') : t('Reactivar')}
                         </button>
                       )}
                     </td>
@@ -116,26 +137,28 @@ export default function SettingsPage() {
             </tbody>
           </table>
         </section>
+        )}
 
-        {can.manage && (
+        {tab === 'audit' && can.manage && (
           <section className="panel">
             <div className="panel-head">
-              <h2>Auditoría</h2>
-              <span className="small muted">Últimos movimientos del equipo</span>
+              <h2>{t('Auditoría')}</h2>
+              <span className="small muted">{t('Últimos movimientos del equipo')}</span>
             </div>
             <ul className="panel-list">
-              {audit.data?.map((a) => {
+              {auditPage.slice.map((a) => {
                 const label = (a.data.number ?? a.data.name ?? a.data.sku ?? a.data.title ?? a.data.email ?? '') as string
                 return (
                   <li key={a.id}>
                     <span>
-                      <strong>{a.user || 'Sistema'}</strong> {actionLabel[a.action] ?? a.action} {entityLabel[a.entity] ?? a.entity} {label && <strong>{label}</strong>}
+                      <strong>{a.user || t('Sistema')}</strong> {actionLabel()[a.action] ?? a.action} {entityLabel()[a.entity] ?? a.entity} {label && <strong>{label}</strong>}
                     </span>
                     <span className="small muted nowrap">{dateTime(a.created_at)}</span>
                   </li>
                 )
               })}
             </ul>
+            <Pager {...auditPage} />
           </section>
         )}
       </div>
@@ -152,7 +175,7 @@ function InviteForm({ onClose }: { onClose: () => void }) {
     mutationFn: () => api.post<User>('/users', f),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['users'] })
-      toast('Usuario creado. Compártele su contraseña por un canal seguro.')
+      toast(t('Usuario creado. Compártele su contraseña por un canal seguro.'))
       onClose()
     },
   })
@@ -160,26 +183,26 @@ function InviteForm({ onClose }: { onClose: () => void }) {
     <Modal
       open
       onClose={onClose}
-      title="Agregar usuario"
+      title={t('Agregar usuario')}
       footer={
         <>
-          <button className="btn" onClick={onClose}>Cancelar</button>
-          <button className="btn primary" form="invite-form" disabled={save.isPending}>Crear usuario</button>
+          <button className="btn" onClick={onClose}>{t('Cancelar')}</button>
+          <button className="btn primary" form="invite-form" disabled={save.isPending}>{t('Crear usuario')}</button>
         </>
       }
     >
       <form id="invite-form" className="form-grid" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
         <div className="full"><ErrorBox error={save.error} /></div>
-        <Field label="Nombre"><input className="input" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-        <Field label="Correo"><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
-        <Field label="Contraseña temporal" hint="Mínimo 10 caracteres.">
+        <Field label={t('Nombre')}><input className="input" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+        <Field label={t('Correo')}><input className="input" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+        <Field label={t('Contraseña temporal')} hint={t('Mínimo 10 caracteres.')}>
           <input className="input" type="password" required minLength={10} autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
         </Field>
-        <Field label="Rol">
+        <Field label={t('Rol')}>
           <select className="input" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })}>
-            <option value="admin">Administrador</option>
-            <option value="sales">Ventas</option>
-            <option value="viewer">Solo lectura</option>
+            <option value="admin">{t('Administrador')}</option>
+            <option value="sales">{t('Ventas')}</option>
+            <option value="viewer">{t('Solo lectura')}</option>
           </select>
         </Field>
       </form>

@@ -17,6 +17,7 @@ import (
 	"orbita/internal/demo"
 	"orbita/internal/platform/config"
 	"orbita/internal/platform/database"
+	"orbita/internal/platform/session"
 	"orbita/internal/server"
 )
 
@@ -47,6 +48,12 @@ func run(log *slog.Logger) error {
 	defer pool.Close()
 	if err := database.Migrate(ctx, pool); err != nil {
 		return err
+	}
+	// Limpia refresh tokens vencidos o revocados hace más de un día.
+	if n, err := session.NewPGStore(pool).Prune(ctx, time.Now()); err != nil {
+		log.Warn("no se pudieron purgar sesiones", "err", err)
+	} else if n > 0 {
+		log.Info("sesiones vencidas purgadas", "n", n)
 	}
 
 	if cfg.DemoMode {

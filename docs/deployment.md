@@ -21,7 +21,9 @@ Edita `.env`:
 | `WEB_PORT` | | Puerto publicado (8080 por defecto) |
 | `TZ` | | Zona horaria para "hoy", vencimientos y reportes (`America/Bogota`) |
 | `ALLOW_SIGNUP` | | `false` en instalaciones de una sola empresa: nadie externo puede registrarse |
-| `TOKEN_TTL` | | Duración de la sesión (`12h`) |
+| `ACCESS_TOKEN_TTL` | | Vida del access token JWT (`15m`) |
+| `REFRESH_TOKEN_TTL` | | Un refresh token caduca si no se usa en este tiempo (`24h`) |
+| `SESSION_MAX_TTL` | | Vida máxima de una sesión aunque se renueve (`168h`) |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`, `AI_TIMEOUT` | | Asistente de IA; ver [ai-assistant.md](ai-assistant.md) |
 
 ```bash

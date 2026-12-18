@@ -1,10 +1,11 @@
 import { useId } from 'react'
 import { monthShort, moneyShort } from '../lib/format'
 import type { MonthSales } from '../lib/types'
+import { t } from '../i18n'
 
 /**
- * Barras de ventas por mes. Una sola serie con el degradado de la marca; el mes
- * en curso va translúcido porque aún está incompleto y no debe leerse como caída.
+ * Barras de ventas por mes en un solo color. El mes en curso va rayado (no
+ * relleno) porque aún está incompleto y no debe leerse como una caída.
  * Accesible: role="img" con el resumen completo en aria-label.
  */
 export function SalesBars({ data }: { data: MonthSales[] }) {
@@ -19,12 +20,12 @@ export function SalesBars({ data }: { data: MonthSales[] }) {
   const summary = data.map((d) => `${monthShort(d.month)}: ${moneyShort(d.total)}`).join(', ')
 
   return (
-    <svg className="bars" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Ventas por mes. ${summary}`}>
+    <svg className="bars" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t('Ventas por mes. {summary}', { summary })}>
       <defs>
-        <linearGradient id={gid} x1="0" y1="1" x2="0" y2="0">
-          <stop offset="0" stopColor="#8b5cf6" />
-          <stop offset="1" stopColor="#ec4899" />
-        </linearGradient>
+        <pattern id={gid} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="6" height="6" fill="#241c30" />
+          <rect width="2.5" height="6" fill="#ec4899" />
+        </pattern>
       </defs>
       {[0.25, 0.5, 0.75].map((f) => (
         <line key={f} x1="0" x2={W} y1={top + (H - top - bottom) * f} y2={top + (H - top - bottom) * f} stroke="#211a2c" />
@@ -37,13 +38,13 @@ export function SalesBars({ data }: { data: MonthSales[] }) {
         const current = i === data.length - 1
         return (
           <g key={d.month}>
-            <rect x={x} y={y} width={barW} height={Math.max(h, d.total > 0 ? 2 : 0)} fill={`url(#${gid})`} opacity={current ? 0.45 : 1} />
+            <rect x={x} y={y} width={barW} height={Math.max(h, d.total > 0 ? 2 : 0)} fill={current ? `url(#${gid})` : '#8b5cf6'} stroke={current ? '#ec4899' : undefined} strokeWidth={current ? 1 : undefined} />
             <text className="value-label" x={x + barW / 2} y={y - 7} textAnchor="middle">
               {d.total > 0 ? moneyShort(d.total) : ''}
             </text>
             <text x={x + barW / 2} y={H - 7} textAnchor="middle">
               {monthShort(d.month)}
-              {current ? ' (en curso)' : ''}
+              {current ? t(' (en curso)') : ''}
             </text>
           </g>
         )

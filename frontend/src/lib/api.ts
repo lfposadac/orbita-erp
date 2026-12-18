@@ -1,19 +1,21 @@
-// Cliente HTTP mínimo sobre fetch. Adjunta el token, normaliza errores y
-// cierra la sesión si el backend responde 401.
+// Cliente HTTP mínimo sobre fetch. Adjunta el access token, lo renueva solo
+// con el refresh token antes de que venza (o tras un 401) y normaliza errores.
 //
 // Seguridad:
-// - El token vive en sessionStorage, no en localStorage: muere al cerrar la
-//   pestaña y no queda en disco indefinidamente (ver docs/frontend.md#seguridad).
+// - Tokens: ver lib/tokens.ts (access en memoria, refresh rotativo).
 // - credentials: 'omit' — la API autentica con Bearer, no con cookies, así que
 //   no hay superficie de CSRF ni cookies de terceros.
 // - Los mensajes de error que se muestran vienen del servidor, que nunca
 //   incluye detalles internos (httpx.Fail).
-
-const TOKEN_KEY = 'orbita.session'
+import { getLang, t } from '../i18n'
+import { tokens, type TokenPair } from './tokens'
+import type { Me } from './types'
 
 /** URL de la API. Vacía = mismo origen (nginx). En GitHub Pages apunta a Render. */
 export const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 export const IS_REMOTE_DEMO = import.meta.env.VITE_DEMO === 'true'
+
+export type AuthResponse = TokenPair & { user: Me }
 
 export class ApiError extends Error {
   status: number
@@ -24,53 +26,40 @@ export class ApiError extends Error {
 }
 
 let onUnauthorized: (() => void) | null = null
-
-export const session = {
-  get: () => {
-    try {
-      return sessionStorage.getItem(TOKEN_KEY)
-    } catch {
-      return null
-    }
-  },
-  set: (t: string) => {
-    try {
-      sessionStorage.setItem(TOKEN_KEY, t)
-    } catch {
-      /* modo privado sin almacenamiento: la sesión vive solo en memoria */
-    }
-  },
-  clear: () => {
-    try {
-      sessionStorage.removeItem(TOKEN_KEY)
-      localStorage.removeItem('orbita.token') // limpia el formato anterior
-    } catch {
-      /* sin almacenamiento */
-    }
-  },
-  onUnauthorized: (fn: () => void) => {
-    onUnauthorized = fn
-  },
+export const onSessionLost = (fn: () => void) => {
+  onUnauthorized = fn
 }
 
-/**
- * Vencimiento del JWT en milisegundos. Solo se usa para la experiencia (cerrar la
- * sesión a tiempo): la validez real la decide el servidor, que verifica la firma.
- */
-export function tokenExpiry(token: string): number | null {
-  try {
-    const payload = token.split('.')[1]
-    if (!payload) return null
-    const json = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as { exp?: number }
-    return typeof json.exp === 'number' ? json.exp * 1000 : null
-  } catch {
-    return null
-  }
+// Una sola renovación en vuelo: si diez peticiones encuentran el token por
+// vencer, todas esperan la misma. Rotar dos veces el mismo refresh token se
+// interpretaría como robo y cerraría la sesión.
+let refreshing: Promise<boolean> | null = null
+
+export function refreshSession(): Promise<boolean> {
+  const rt = tokens.refresh()
+  if (!rt) return Promise.resolve(false)
+  refreshing ??= raw<AuthResponse>('POST', '/auth/refresh', { refresh_token: rt }, null)
+    .then((r) => {
+      tokens.save(r)
+      return true
+    })
+    .catch(() => false)
+    .finally(() => {
+      refreshing = null
+    })
+  return refreshing
 }
 
-async function request<T>(method: string, path: string, body?: unknown, timeoutMs = 60_000): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' }
-  const token = session.get()
+/** Cierra la sesión en el servidor (revoca el refresh token) y borra los tokens locales. */
+export async function endSession() {
+  const rt = tokens.refresh()
+  tokens.clear()
+  if (rt) await raw('POST', '/auth/logout', { refresh_token: rt }, null).catch(() => undefined)
+}
+
+async function raw<T>(method: string, path: string, body: unknown, token: string | null, timeoutMs = 60_000): Promise<T> {
+  // Accept-Language: la API responde los errores en el idioma de la interfaz.
+  const headers: Record<string, string> = { Accept: 'application/json', 'Accept-Language': getLang() }
   if (token) headers.Authorization = `Bearer ${token}`
   if (body !== undefined) headers['Content-Type'] = 'application/json'
 
@@ -87,17 +76,30 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
       signal: ctrl.signal,
     })
   } catch {
-    throw new ApiError(0, IS_REMOTE_DEMO ? 'El servidor no respondió. Si es la primera visita en un rato puede estar despertando: intenta de nuevo en un minuto.' : 'No hay conexión con el servidor.')
+    throw new ApiError(0, IS_REMOTE_DEMO ? t('El servidor no respondió. Si es la primera visita en un rato puede estar despertando: intenta de nuevo en un minuto.') : t('No hay conexión con el servidor.'))
   } finally {
     clearTimeout(timer)
   }
   if (res.status === 204) return undefined as T
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    if (res.status === 401 && token) onUnauthorized?.()
-    throw new ApiError(res.status, (data as { error?: string }).error ?? `Error ${res.status}`)
-  }
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? t('Error {status}', { status: res.status }))
   return data as T
+}
+
+async function request<T>(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<T> {
+  if (tokens.refresh() && tokens.accessExpiring()) await refreshSession()
+  const token = tokens.access()
+  try {
+    return await raw<T>(method, path, body, token, timeoutMs)
+  } catch (err) {
+    // 401 con sesión: quizá el access token se invalidó antes de tiempo
+    // (reinicio del servidor, reloj desfasado). Un intento de renovación.
+    if (err instanceof ApiError && err.status === 401 && token) {
+      if (await refreshSession()) return raw<T>(method, path, body, tokens.access(), timeoutMs)
+      onUnauthorized?.()
+    }
+    throw err
+  }
 }
 
 export const api = {
@@ -107,7 +109,9 @@ export const api = {
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
   del: (path: string) => request<void>('DELETE', path),
   /** El plan gratuito de Render tarda ~1 min en despertar: este ping espera hasta 2 min. */
-  wake: () => request<{ status: string }>('GET', '/health', undefined, 120_000),
+  wake: () => raw<{ status: string }>('GET', '/health', undefined, null, 120_000),
+  /** Login y registro no llevan token. */
+  auth: (path: '/auth/login' | '/auth/signup', body: unknown) => raw<AuthResponse>('POST', path, body, null),
 }
 
 /** Construye un query string omitiendo valores vacíos. */

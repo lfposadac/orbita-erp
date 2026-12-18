@@ -8,6 +8,8 @@ import { setCurrency } from './lib/format'
 import { pages } from './lib/routes'
 import { Skeleton, ToastProvider } from './components/ui'
 import { Layout } from './components/Layout'
+import { t } from './i18n'
+import { I18nProvider } from './i18n/react'
 import { LoginPage, SignupPage } from './features/auth/AuthPages'
 import { DashboardPage } from './features/dashboard/DashboardPage'
 import './styles.css'
@@ -16,7 +18,7 @@ import './styles.css'
 // X-Frame-Options ni frame-ancestors): si alguien incrusta la app en un iframe,
 // la app se niega a mostrarse y sale del marco.
 if (window.top !== window.self) {
-  document.body.textContent = 'Órbita no se puede mostrar dentro de otro sitio.'
+  document.body.textContent = t('Órbita no se puede mostrar dentro de otro sitio.')
   try {
     window.top!.location.href = window.location.href
   } catch {
@@ -45,7 +47,7 @@ function ExpoAppRedirect() {
 
 function Routed() {
   const { me, loading } = useAuth()
-  if (loading) return <Skeleton rows={6} label="Recuperando tu sesión…" />
+  if (loading) return <Skeleton rows={6} label={t('Recuperando tu sesión…')} />
   if (me) setCurrency(me.currency)
   return (
     <Suspense fallback={<Skeleton rows={6} />}>
@@ -85,7 +87,9 @@ createRoot(document.getElementById('root')!).render(
       <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
         <AuthProvider>
           <ToastProvider>
-            <Routed />
+            <I18nProvider>
+              <Routed />
+            </I18nProvider>
           </ToastProvider>
         </AuthProvider>
       </BrowserRouter>

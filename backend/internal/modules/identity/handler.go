@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 
 	"orbita/internal/platform/auth"
 	"orbita/internal/platform/httpx"
+	"orbita/internal/platform/session"
 )
 
 type signupReq struct {
@@ -19,9 +21,15 @@ type signupReq struct {
 	Password string `json:"password"`
 }
 
+// authResp entrega el par de tokens. El access token es corto y va en cada
+// petición; el refresh token solo se envía a /auth/refresh y /auth/logout.
 type authResp struct {
-	Token string `json:"token"`
-	User  meResp `json:"user"`
+	AccessToken      string    `json:"access_token"`
+	TokenType        string    `json:"token_type"`
+	ExpiresAt        time.Time `json:"expires_at"`
+	RefreshToken     string    `json:"refresh_token"`
+	RefreshExpiresAt time.Time `json:"refresh_expires_at"`
+	User             meResp    `json:"user"`
 }
 
 type meResp struct {
@@ -159,12 +167,78 @@ func (h *Handler) respondAuth(w http.ResponseWriter, r *http.Request, userID, te
 		h.Fail(w, r, err)
 		return
 	}
-	tok, err := h.tokens.Issue(auth.Principal{UserID: m.ID, TenantID: m.TenantID, Role: auth.Role(m.Role), Name: m.Name})
+	g, err := h.sessions.Start(r.Context(), m.ID, m.TenantID)
 	if err != nil {
 		h.Fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, status, authResp{Token: tok, User: m})
+	h.writeTokens(w, r, m, g, status)
+}
+
+func (h *Handler) writeTokens(w http.ResponseWriter, r *http.Request, m meResp, g session.Grant, status int) {
+	tok, exp, err := h.tokens.Issue(auth.Principal{UserID: m.ID, TenantID: m.TenantID, Role: auth.Role(m.Role), Name: m.Name, SessionID: g.FamilyID})
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	// Ni proxies ni el navegador deben guardar una respuesta con tokens.
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	httpx.JSON(w, status, authResp{AccessToken: tok, TokenType: "Bearer", ExpiresAt: exp, RefreshToken: g.Refresh, RefreshExpiresAt: g.ExpiresAt, User: m})
+}
+
+type refreshReq struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+// refresh cambia un refresh token por un par nuevo (rotación). Relee el
+// usuario: si fue desactivado, la sesión se cierra en lugar de renovarse.
+func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
+	var req refreshReq
+	if err := httpx.Decode(r, &req); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	g, err := h.sessions.Rotate(r.Context(), req.RefreshToken)
+	if err != nil {
+		if errors.Is(err, session.ErrReused) {
+			h.Log.Warn("refresh token reutilizado: familia revocada", "ip", httpx.IP(r))
+		}
+		if errors.Is(err, session.ErrInvalid) || errors.Is(err, session.ErrReused) {
+			httpx.Error(w, http.StatusUnauthorized, "sesión inválida o expirada")
+			return
+		}
+		h.Fail(w, r, err)
+		return
+	}
+	var active bool
+	if err := h.DB.QueryRow(r.Context(), `SELECT active FROM users WHERE id=$1 AND tenant_id=$2`, g.UserID, g.TenantID).Scan(&active); err != nil || !active {
+		_ = h.sessions.Revoke(r.Context(), g.Refresh)
+		httpx.Error(w, http.StatusUnauthorized, "usuario inactivo")
+		return
+	}
+	m, err := h.loadMe(r.Context(), g.UserID, g.TenantID)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	h.writeTokens(w, r, m, g, http.StatusOK)
+}
+
+// logout revoca la sesión en el servidor: el refresh token y, por el sid, el
+// access token que siga vigente. Responde 204 aunque el token no exista, para
+// no revelar si una sesión es válida.
+func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
+	var req refreshReq
+	if err := httpx.Decode(r, &req); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	if err := h.sessions.Revoke(r.Context(), req.RefreshToken); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) {

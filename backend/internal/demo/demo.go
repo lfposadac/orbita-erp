@@ -97,7 +97,7 @@ func seed(ctx context.Context, c *client, pool *pgxpool.Pool) {
 	auth := c.must("POST", "/api/auth/signup", obj{
 		"company": "Andina Tech Supply", "name": "Valentina Ríos", "email": Email, "password": Password,
 	})
-	c.token = auth["token"].(string)
+	c.token = auth["access_token"].(string)
 
 	sellers := []string{auth["user"].(obj)["id"].(string)}
 	for _, u := range []struct{ name, email, role string }{
@@ -222,7 +222,7 @@ func seed(ctx context.Context, c *client, pool *pgxpool.Pool) {
 			if issue.After(today) {
 				issue = today.AddDate(0, 0, -rng.IntN(3))
 			}
-			c.token = auth["token"].(string)
+			c.token = auth["access_token"].(string)
 			quote, err := c.call("POST", "/api/documents", obj{"kind": "quote", "contact_id": pick(customerIDs), "lines": randomLines()})
 			if err != nil {
 				continue

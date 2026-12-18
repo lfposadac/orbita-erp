@@ -51,7 +51,7 @@ func setup(t *testing.T, mutate ...func(*config.Config)) *env {
 		t.Fatal(err)
 	}
 	cfg := config.Config{
-		JWTSecret: []byte(strings.Repeat("k", 40)), TokenTTL: time.Hour, AllowSignup: true,
+		JWTSecret: []byte(strings.Repeat("k", 40)), AccessTTL: 15 * time.Minute, RefreshTTL: time.Hour, SessionMax: 24 * time.Hour, AllowSignup: true,
 		CORSOrigins: []string{"http://localhost:5173"}, AITimeout: 10 * time.Second,
 	}
 	for _, m := range mutate {
@@ -111,7 +111,7 @@ func (e *env) newTenant() string {
 		"company": fmt.Sprintf("Empresa %d", n), "name": "Dueño",
 		"email": fmt.Sprintf("owner%d-%d@test.dev", n, time.Now().UnixNano()), "password": "clave-segura-123",
 	}), http.StatusCreated)
-	return r.obj()["token"].(string)
+	return r.obj()["access_token"].(string)
 }
 
 func (e *env) contact(token, name string) string {
@@ -132,7 +132,7 @@ func TestSignupLoginAndMe(t *testing.T) {
 	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "Otra", "name": "Ana", "email": strings.ToUpper(email), "password": "clave-segura-123"}), 409)
 
 	e.expect(e.do("POST", "/api/auth/login", "", map[string]any{"email": email, "password": "incorrecta-123"}), 401)
-	tok := e.expect(e.do("POST", "/api/auth/login", "", map[string]any{"email": email, "password": "clave-segura-123"}), 200).obj()["token"].(string)
+	tok := e.expect(e.do("POST", "/api/auth/login", "", map[string]any{"email": email, "password": "clave-segura-123"}), 200).obj()["access_token"].(string)
 
 	me := e.expect(e.do("GET", "/api/me", tok, nil), 200).obj()
 	if me["role"] != "owner" || me["company"] != "ACME" {
@@ -273,7 +273,7 @@ func TestRolesAndDeactivation(t *testing.T) {
 	owner := e.newTenant()
 	email := fmt.Sprintf("viewer%d@test.dev", time.Now().UnixNano())
 	u := e.expect(e.do("POST", "/api/users", owner, map[string]any{"name": "Lector", "email": email, "password": "clave-segura-123", "role": "viewer"}), 201).obj()
-	viewer := e.expect(e.do("POST", "/api/auth/login", "", map[string]any{"email": email, "password": "clave-segura-123"}), 200).obj()["token"].(string)
+	viewer := e.expect(e.do("POST", "/api/auth/login", "", map[string]any{"email": email, "password": "clave-segura-123"}), 200).obj()["access_token"].(string)
 
 	e.expect(e.do("GET", "/api/contacts", viewer, nil), 200)
 	e.expect(e.do("POST", "/api/contacts", viewer, map[string]any{"kind": "company", "name": "x"}), 403)
@@ -411,5 +411,97 @@ func TestLoginFailuresAreLimitedPerAccount(t *testing.T) {
 	}
 	if !got429 {
 		t.Fatal("25 contraseñas erróneas contra la misma cuenta no activaron el bloqueo por cuenta")
+	}
+}
+
+func TestErrorsFollowAcceptLanguage(t *testing.T) {
+	e := setup(t)
+	for _, tc := range []struct{ lang, want, content string }{
+		{"en-US,en;q=0.9", "invalid credentials", "en"},
+		{"es-CO,es;q=0.9", "credenciales inválidas", "es"},
+		{"", "credenciales inválidas", "es"},
+	} {
+		body := bytes.NewBufferString(`{"email":"nadie@ejemplo.com","password":"incorrecta-123"}`)
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", body)
+		req.RemoteAddr = fmt.Sprintf("10.9.%d.1:1234", counter.Add(1)%250)
+		req.Header.Set("Content-Type", "application/json")
+		if tc.lang != "" {
+			req.Header.Set("Accept-Language", tc.lang)
+		}
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		var got map[string]string
+		_ = json.Unmarshal(rec.Body.Bytes(), &got)
+		if rec.Code != http.StatusUnauthorized || got["error"] != tc.want {
+			t.Errorf("Accept-Language %q: HTTP %d %q, quería 401 %q", tc.lang, rec.Code, got["error"], tc.want)
+		}
+		if cl := rec.Header().Get("Content-Language"); cl != tc.content {
+			t.Errorf("Accept-Language %q: Content-Language %q, quería %q", tc.lang, cl, tc.content)
+		}
+	}
+}
+
+// login devuelve el cuerpo completo de la respuesta (access y refresh token).
+func (e *env) login(email string) map[string]any {
+	return e.expect(e.do("POST", "/api/auth/login", "", map[string]any{"email": email, "password": "clave-segura-123"}), 200).obj()
+}
+
+func TestRefreshRotatesAndDetectsReuse(t *testing.T) {
+	e := setup(t)
+	email := fmt.Sprintf("rot%d@test.dev", time.Now().UnixNano())
+	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "Rota", "name": "Ana", "email": email, "password": "clave-segura-123"}), 201)
+	first := e.login(email)
+	r1 := first["refresh_token"].(string)
+	if first["token_type"] != "Bearer" || first["expires_at"] == nil || len(r1) != 43 {
+		t.Fatalf("respuesta de login incompleta: %v", first)
+	}
+
+	second := e.expect(e.do("POST", "/api/auth/refresh", "", map[string]any{"refresh_token": r1}), 200).obj()
+	r2 := second["refresh_token"].(string)
+	if r2 == r1 {
+		t.Fatal("el refresh token debe rotar en cada uso")
+	}
+	e.expect(e.do("GET", "/api/me", second["access_token"].(string), nil), 200)
+
+	// Reutilizar el token viejo (como haría quien lo robó) revoca toda la sesión.
+	e.expect(e.do("POST", "/api/auth/refresh", "", map[string]any{"refresh_token": r1}), 401)
+	e.expect(e.do("POST", "/api/auth/refresh", "", map[string]any{"refresh_token": r2}), 401)
+	e.expect(e.do("GET", "/api/me", second["access_token"].(string), nil), 401)
+
+	// Otras sesiones del mismo usuario no se ven afectadas.
+	other := e.login(email)
+	e.expect(e.do("GET", "/api/me", other["access_token"].(string), nil), 200)
+}
+
+func TestLogoutRevokesAccessAndRefresh(t *testing.T) {
+	e := setup(t)
+	email := fmt.Sprintf("out%d@test.dev", time.Now().UnixNano())
+	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "Sale", "name": "Ana", "email": email, "password": "clave-segura-123"}), 201)
+	s := e.login(email)
+	access, refresh := s["access_token"].(string), s["refresh_token"].(string)
+	e.expect(e.do("GET", "/api/me", access, nil), 200)
+	e.expect(e.do("POST", "/api/auth/logout", "", map[string]any{"refresh_token": refresh}), 204)
+	e.expect(e.do("GET", "/api/me", access, nil), 401)
+	e.expect(e.do("POST", "/api/auth/refresh", "", map[string]any{"refresh_token": refresh}), 401)
+	// Logout con basura no revela nada y no falla.
+	e.expect(e.do("POST", "/api/auth/logout", "", map[string]any{"refresh_token": "no-es-un-token"}), 204)
+}
+
+func TestRefreshDeniedForDeactivatedUserAndOtherTenantIsolation(t *testing.T) {
+	e := setup(t)
+	owner := e.newTenant()
+	email := fmt.Sprintf("baja%d@test.dev", time.Now().UnixNano())
+	u := e.expect(e.do("POST", "/api/users", owner, map[string]any{"name": "Temporal", "email": email, "password": "clave-segura-123", "role": "sales"}), 201).obj()
+	s := e.login(email)
+	e.expect(e.do("PATCH", "/api/users/"+u["id"].(string), owner, map[string]any{"active": false}), 200)
+	e.expect(e.do("POST", "/api/auth/refresh", "", map[string]any{"refresh_token": s["refresh_token"].(string)}), 401)
+
+	// El refresh token no lleva el tenant: lo dice la base. Un token de otra
+	// empresa da acceso solo a esa empresa.
+	other := e.newTenant()
+	mine := e.expect(e.do("GET", "/api/me", other, nil), 200).obj()
+	theirs := e.expect(e.do("GET", "/api/me", owner, nil), 200).obj()
+	if mine["tenant_id"] == theirs["tenant_id"] {
+		t.Fatal("dos empresas no pueden compartir tenant")
 	}
 }

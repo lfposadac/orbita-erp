@@ -1,0 +1,194 @@
+package httpx
+
+import (
+	"context"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Idiomas soportados por la API. Los mensajes se escriben en español en el
+// código (es el idioma de referencia) y se traducen al responder cuando el
+// cliente pide inglés con Accept-Language. Los datos del negocio (nombres de
+// productos, clientes…) no se traducen: son del usuario.
+const (
+	LangES = "es"
+	LangEN = "en"
+)
+
+type langKey struct{}
+
+// Language elige el idioma de la respuesta a partir de Accept-Language,
+// lo deja en el contexto y lo anuncia con Content-Language. Error() lo usa
+// para traducir el mensaje sin que cada handler tenga que pasarlo.
+func Language(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lang := PickLanguage(r.Header.Get("Accept-Language"))
+		w.Header().Set("Content-Language", lang)
+		w.Header().Add("Vary", "Accept-Language")
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), langKey{}, lang)))
+	})
+}
+
+// Lang devuelve el idioma negociado para la petición (español por defecto).
+func Lang(r *http.Request) string {
+	if l, ok := r.Context().Value(langKey{}).(string); ok {
+		return l
+	}
+	return LangES
+}
+
+// PickLanguage aplica la negociación de RFC 9110 de forma simplificada:
+// gana el idioma soportado con mayor peso q; sin coincidencia, español.
+func PickLanguage(header string) string {
+	best, bestQ := LangES, -1.0
+	for _, part := range strings.Split(header, ",") {
+		fields := strings.Split(strings.TrimSpace(part), ";")
+		tag := strings.ToLower(strings.TrimSpace(fields[0]))
+		if len(tag) < 2 {
+			continue
+		}
+		q := 1.0
+		for _, f := range fields[1:] {
+			if v, ok := strings.CutPrefix(strings.TrimSpace(f), "q="); ok {
+				if p, err := strconv.ParseFloat(v, 64); err == nil {
+					q = p
+				}
+			}
+		}
+		base := tag[:2]
+		if (base == LangES || base == LangEN) && q > bestQ {
+			best, bestQ = base, q
+		}
+	}
+	return best
+}
+
+var enMessages = map[string]string{
+	"JSON inválido":                                                         "invalid JSON",
+	"IVA inválido":                                                          "invalid VAT rate",
+	"SKU y nombre son obligatorios":                                         "SKU and name are required",
+	"el cliente es obligatorio":                                             "the customer is required",
+	"el nombre es obligatorio":                                              "the name is required",
+	"el título es obligatorio":                                              "the title is required",
+	"la etapa es obligatoria":                                               "the stage is required",
+	"email inválido":                                                        "invalid email",
+	"valor inválido":                                                        "invalid value",
+	"rol inválido":                                                          "invalid role",
+	"método de pago inválido":                                               "invalid payment method",
+	"datos inválidos":                                                       "invalid data",
+	"datos de configuración inválidos":                                      "invalid settings",
+	"no encontrado":                                                         "not found",
+	"escribe una pregunta":                                                  "write a question",
+	"el asunto es obligatorio":                                              "the subject is required",
+	"la cantidad debe ser distinta de cero":                                 "the quantity must not be zero",
+	"error interno":                                                         "internal error",
+	"no autenticado":                                                        "not authenticated",
+	"sesión inválida o expirada":                                            "invalid or expired session",
+	"usuario inactivo":                                                      "inactive user",
+	"credenciales inválidas":                                                "invalid credentials",
+	"tu rol es de solo lectura":                                             "your role is read-only",
+	"solo owner o admin":                                                    "only the owner or an admin can do this",
+	"base de datos no disponible":                                           "database unavailable",
+	"tipo debe ser company o person":                                        "type must be company or person",
+	"este producto no controla inventario":                                  "this product does not track inventory",
+	"el documento debe tener entre 1 y 200 líneas":                          "a document must have between 1 and 200 lines",
+	"la contraseña debe tener entre 10 y 72 caracteres":                     "the password must be between 10 and 72 characters",
+	"precios y cantidades no pueden ser negativos":                          "prices and quantities cannot be negative",
+	"fecha de cierre inválida (AAAA-MM-DD)":                                 "invalid close date (YYYY-MM-DD)",
+	"la factura tiene pagos registrados; no se puede anular":                "the invoice has payments; it cannot be voided",
+	"solo se editan cotizaciones en borrador o enviadas":                    "only draft or sent quotes can be edited",
+	"solo se registran pagos en facturas pendientes":                        "payments can only be recorded on open invoices",
+	"ya existe un registro con esos datos":                                  "a record with that data already exists",
+	"el registro está en uso o referencia algo inexistente":                 "the record is in use or references something that does not exist",
+	"demasiados intentos, espera unos minutos":                              "too many attempts, wait a few minutes",
+	"demasiados intentos fallidos para esta cuenta; espera 15 minutos":      "too many failed attempts for this account; wait 15 minutes",
+	"el registro público está deshabilitado":                                "public sign-up is disabled",
+	"empresa, nombre y un email válido son obligatorios":                    "company, name and a valid email are required",
+	"nombre, email y rol (admin, sales o viewer) son obligatorios":          "name, email and role (admin, sales or viewer) are required",
+	"no puedes modificar al dueño ni tu propio usuario":                     "you cannot change the owner or your own user",
+	"solo se crean cotizaciones o pedidos; las facturas salen de un pedido": "only quotes or orders can be created; invoices come from an order",
+	"el monto debe ser mayor que cero":                                      "the amount must be greater than zero",
+	"un contacto no puede ser su propia empresa":                            "a contact cannot be its own company",
+	"el último mensaje debe ser del usuario":                                "the last message must come from the user",
+	"el proveedor de IA no devolvió respuesta":                              "the AI provider returned no answer",
+	"el asistente no llegó a una respuesta; intenta con una pregunta más concreta": "the assistant could not reach an answer; try a more specific question",
+	"el asistente no está configurado (define AI_BASE_URL y AI_MODEL)":             "the assistant is not configured (set AI_BASE_URL and AI_MODEL)",
+}
+
+// Etiquetas de campo que los handlers interpolan en mensajes genéricos.
+var enLabels = map[string]string{
+	"cliente":              "customer",
+	"contacto":             "contact",
+	"empresa":              "company",
+	"etapa":                "stage",
+	"negocio":              "deal",
+	"responsable":          "owner",
+	"producto":             "product",
+	"fecha de emisión":     "issue date",
+	"fecha de vencimiento": "due date",
+}
+
+func label(s string) string {
+	if v, ok := enLabels[s]; ok {
+		return v
+	}
+	return s
+}
+
+type rule struct {
+	re *regexp.Regexp
+	fn func(m []string) string
+}
+
+var enRules = []rule{
+	{regexp.MustCompile(`^falta la descripción$`), func([]string) string { return "missing description" }},
+	{regexp.MustCompile(`^descuento inválido$`), func([]string) string { return "invalid discount" }},
+	{regexp.MustCompile(`^precio inválido$`), func([]string) string { return "invalid price" }},
+	{regexp.MustCompile(`^producto inválido$`), func([]string) string { return "invalid product" }},
+	{regexp.MustCompile(`^el producto no existe$`), func([]string) string { return "the product does not exist" }},
+	{regexp.MustCompile(`^la cantidad debe ser mayor que cero$`), func([]string) string { return "quantity must be greater than zero" }},
+	{regexp.MustCompile(`^el producto (.+) está inactivo$`), func(m []string) string { return "product " + m[1] + " is inactive" }},
+	{regexp.MustCompile(`^el pago supera el saldo pendiente \((.+)\)$`), func(m []string) string { return "the payment exceeds the outstanding balance (" + m[1] + ")" }},
+	{regexp.MustCompile(`^el stock quedaría negativo \(disponible (.+)\)$`), func(m []string) string { return "stock would go negative (available " + m[1] + ")" }},
+	{regexp.MustCompile(`^stock insuficiente: (.+)$`), func(m []string) string {
+		s := strings.ReplaceAll(m[1], "disponible ", "available ")
+		return "insufficient stock: " + strings.ReplaceAll(s, "requerido ", "required ")
+	}},
+	{regexp.MustCompile(`^el documento (\S+) \((\S+)\) no se puede anular$`), func(m []string) string { return "document " + m[1] + " (" + m[2] + ") cannot be voided" }},
+	{regexp.MustCompile(`^el documento (\S+) \((\S+)\) no se puede convertir$`), func(m []string) string { return "document " + m[1] + " (" + m[2] + ") cannot be converted" }},
+	{regexp.MustCompile(`^no se puede pasar de (\S+) a (\S+)$`), func(m []string) string { return "cannot change from " + m[1] + " to " + m[2] }},
+	{regexp.MustCompile(`^proveedor de IA no disponible: .+$`), func([]string) string { return "AI provider unavailable" }},
+	{regexp.MustCompile(`^respuesta inválida del proveedor \(HTTP (\d+)\)$`), func(m []string) string { return "invalid response from the AI provider (HTTP " + m[1] + ")" }},
+	{regexp.MustCompile(`^el proveedor de IA respondió con error: (.+)$`), func(m []string) string { return "the AI provider returned an error: " + m[1] }},
+	{regexp.MustCompile(`^(.+) inválida \(AAAA-MM-DD\)$`), func(m []string) string { return "invalid " + label(m[1]) + " (YYYY-MM-DD)" }},
+	{regexp.MustCompile(`^(.+) inválid[oa]$`), func(m []string) string { return "invalid " + label(m[1]) }},
+	{regexp.MustCompile(`^(.+) no existe$`), func(m []string) string { return label(m[1]) + " does not exist" }},
+}
+
+var lineRe = regexp.MustCompile(`^línea (\d+): (.+)$`)
+
+func translateEN(msg string) string {
+	if m := lineRe.FindStringSubmatch(msg); m != nil {
+		return "line " + m[1] + ": " + translateEN(m[2])
+	}
+	if v, ok := enMessages[msg]; ok {
+		return v
+	}
+	for _, r := range enRules {
+		if m := r.re.FindStringSubmatch(msg); m != nil {
+			return r.fn(m)
+		}
+	}
+	return msg
+}
+
+// Translate devuelve msg en el idioma pedido. Si no hay traducción, se
+// devuelve el original: mejor un mensaje en español que uno vacío.
+func Translate(lang, msg string) string {
+	if lang == LangEN {
+		return translateEN(msg)
+	}
+	return msg
+}

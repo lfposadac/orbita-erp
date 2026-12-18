@@ -5,6 +5,8 @@ import { useAuth } from '../../lib/auth'
 import { author } from '../../lib/author'
 import { ErrorBox, Field } from '../../components/ui'
 import { Logo } from '../../components/icons'
+import { t } from '../../i18n'
+import { LangSwitch } from '../../i18n/react'
 
 function Side() {
   return (
@@ -14,17 +16,17 @@ function Side() {
       </div>
       <div className="stack" style={{ gap: 22 }}>
         <h1>
-          Vende, factura y cobra <em>sin perder el hilo.</em>
+          {t('Vende, factura y cobra')} <em>{t('sin perder el hilo.')}</em>
         </h1>
         <ul>
-          <li>Pipeline comercial con probabilidad de cierre</li>
-          <li>Cotización, pedido y factura sin volver a digitar</li>
-          <li>Inventario que se descuenta solo al confirmar pedidos</li>
-          <li>Un asistente que responde con tus datos, con el modelo de IA que elijas</li>
+          <li>{t('Pipeline comercial con probabilidad de cierre')}</li>
+          <li>{t('Cotización, pedido y factura sin volver a digitar')}</li>
+          <li>{t('Inventario que se descuenta solo al confirmar pedidos')}</li>
+          <li>{t('Un asistente que responde con tus datos, con el modelo de IA que elijas')}</li>
         </ul>
       </div>
       <p className="small muted">
-        Hecho por <Link to="/autor">{author.name}</Link>
+        {t('Hecho por')} <Link to="/autor">{author.name}</Link>
       </p>
     </aside>
   )
@@ -50,8 +52,8 @@ function ServerBanner({ state }: { state: ServerState }) {
   return (
     <div className={`alert ${state === 'waking' ? 'warn' : ''}`} role="status" aria-live="polite">
       {state === 'waking'
-        ? 'Despertando el servidor gratuito… la primera visita puede tardar hasta un minuto.'
-        : 'El servidor no respondió. Revisa tu conexión y recarga la página.'}
+        ? t('Despertando el servidor gratuito… la primera visita puede tardar hasta un minuto.')
+        : t('El servidor no respondió. Revisa tu conexión y recarga la página.')}
     </div>
   )
 }
@@ -91,27 +93,30 @@ export function LoginPage() {
   return (
     <AuthLayout>
       <form onSubmit={submit} aria-labelledby="login-title">
-        <h1 id="login-title">Iniciar sesión</h1>
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <h1 id="login-title">{t('Iniciar sesión')}</h1>
+          <LangSwitch />
+        </div>
         {logoutReason && <div className="alert info">{logoutReason}</div>}
         <ServerBanner state={server} />
         <ErrorBox error={error} />
-        <Field label="Correo">
+        <Field label={t('Correo')}>
           <input className="input" type="email" name="email" autoComplete="username" spellCheck={false} required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
-        <Field label="Contraseña">
+        <Field label={t('Contraseña')}>
           <input className="input" type="password" name="password" autoComplete="current-password" required maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
         <button className="btn primary" disabled={busy} style={{ justifyContent: 'center', padding: '11px 16px' }}>
-          {busy ? 'Entrando…' : 'Entrar'}
+          {busy ? t('Entrando…') : t('Entrar')}
         </button>
         {IS_REMOTE_DEMO ? (
           <p className="demo-hint">
-            Demo pública: los datos son de ejemplo y se recrean cada vez que el servidor arranca. Prueba convertir una cotización en pedido y facturarla.
+            {t('Demo pública: los datos son de ejemplo y se recrean cada vez que el servidor arranca. Prueba convertir una cotización en pedido y facturarla.')}
           </p>
         ) : (
           <>
             <p className="small muted">
-              ¿Tu empresa aún no usa Órbita? <Link to="/registro">Crear una cuenta</Link>
+              {t('¿Tu empresa aún no usa Órbita?')} <Link to="/registro">{t('Crear una cuenta')}</Link>
             </p>
             <p className="demo-hint">
               Demo: <strong>demo@orbita.dev</strong> / <strong>demo-orbita-2026</strong>
@@ -140,7 +145,7 @@ function passwordScore(pw: string, context: string[]): number {
   return score
 }
 
-const scoreLabel = ['Muy corta', 'Débil', 'Aceptable', 'Buena', 'Fuerte']
+const scoreLabel = () => [t('Muy corta'), t('Débil'), t('Aceptable'), t('Buena'), t('Fuerte')]
 
 export function SignupPage() {
   const { signup } = useAuth()
@@ -154,7 +159,7 @@ export function SignupPage() {
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (score < 2) {
-      setError(new Error('Elige una contraseña más fuerte: al menos 10 caracteres, sin tu nombre ni el de la empresa.'))
+      setError(new Error(t('Elige una contraseña más fuerte: al menos 10 caracteres, sin tu nombre ni el de la empresa.')))
       return
     }
     setBusy(true)
@@ -172,18 +177,21 @@ export function SignupPage() {
   return (
     <AuthLayout>
       <form onSubmit={submit} aria-labelledby="signup-title">
-        <h1 id="signup-title">Crear cuenta</h1>
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <h1 id="signup-title">{t('Crear cuenta')}</h1>
+          <LangSwitch />
+        </div>
         <ErrorBox error={error} />
-        <Field label="Empresa">
+        <Field label={t('Empresa')}>
           <input className="input" name="organization" required maxLength={120} value={form.company} onChange={set('company')} autoComplete="organization" />
         </Field>
-        <Field label="Tu nombre">
+        <Field label={t('Tu nombre')}>
           <input className="input" name="name" required maxLength={120} value={form.name} onChange={set('name')} autoComplete="name" />
         </Field>
-        <Field label="Correo">
+        <Field label={t('Correo')}>
           <input className="input" type="email" name="email" required maxLength={254} spellCheck={false} value={form.email} onChange={set('email')} autoComplete="email" />
         </Field>
-        <Field label="Contraseña" hint={form.password ? `Fuerza: ${scoreLabel[score]}` : 'Mínimo 10 caracteres. Una frase larga es mejor que símbolos raros.'}>
+        <Field label={t('Contraseña')} hint={form.password ? t('Fuerza: {level}', { level: scoreLabel()[score] ?? '' }) : t('Mínimo 10 caracteres. Una frase larga es mejor que símbolos raros.')}>
           <input className="input" type="password" name="new-password" required minLength={10} maxLength={72} value={form.password} onChange={set('password')} autoComplete="new-password" aria-describedby="strength" />
         </Field>
         <div className="strength" id="strength" aria-hidden="true">
@@ -192,10 +200,10 @@ export function SignupPage() {
           ))}
         </div>
         <button className="btn primary" disabled={busy} style={{ justifyContent: 'center', padding: '11px 16px' }}>
-          {busy ? 'Creando…' : 'Crear cuenta'}
+          {busy ? t('Creando…') : t('Crear cuenta')}
         </button>
         <p className="small muted">
-          ¿Ya tienes cuenta? <Link to="/">Inicia sesión</Link>
+          {t('¿Ya tienes cuenta?')} <Link to="/">{t('Inicia sesión')}</Link>
         </p>
       </form>
     </AuthLayout>

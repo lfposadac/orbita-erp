@@ -23,6 +23,7 @@ import (
 	"orbita/internal/platform/auth"
 	"orbita/internal/platform/config"
 	"orbita/internal/platform/httpx"
+	"orbita/internal/platform/session"
 )
 
 // Module es lo que cada módulo de negocio expone al servidor.
@@ -30,15 +31,26 @@ type Module interface {
 	Routes(r chi.Router)
 }
 
-type Server struct {
-	cfg    config.Config
-	db     *pgxpool.Pool
-	tokens *auth.Tokens
-	log    *slog.Logger
+// SessionChecker responde si una sesión sigue abierta. authenticate solo
+// necesita esto de session.Manager (segregación de interfaces).
+type SessionChecker interface {
+	Active(ctx context.Context, sessionID string) bool
 }
 
+type Server struct {
+	cfg      config.Config
+	db       *pgxpool.Pool
+	tokens   *auth.Tokens
+	sessions *session.Manager
+	log      *slog.Logger
+}
+
+// New es la raíz de composición: aquí, y solo aquí, se eligen las
+// implementaciones concretas (PostgreSQL, JWT HS256, reloj real) que los
+// módulos reciben como interfaces.
 func New(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) *Server {
-	return &Server{cfg: cfg, db: pool, tokens: auth.NewTokens(cfg.JWTSecret, cfg.TokenTTL), log: log}
+	sessions := session.NewManager(session.NewPGStore(pool), session.Config{RefreshTTL: cfg.RefreshTTL, MaxLifetime: cfg.SessionMax}, nil)
+	return &Server{cfg: cfg, db: pool, tokens: auth.NewTokens(cfg.JWTSecret, cfg.AccessTTL), sessions: sessions, log: log}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -49,7 +61,7 @@ func (s *Server) Handler() http.Handler {
 		model = llm.NewClient(s.cfg.AIBaseURL, s.cfg.AIAPIKey, s.cfg.AIModel, s.cfg.AITimeout)
 	}
 
-	idn := identity.New(base, s.tokens, s.cfg.AllowSignup)
+	idn := identity.New(base, s.tokens, s.sessions, s.cfg.AllowSignup)
 	modules := []Module{
 		idn,
 		crm.New(base),
@@ -60,7 +72,7 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, httpx.ClientIP(s.cfg.TrustProxy), middleware.Recoverer)
+	r.Use(middleware.RequestID, httpx.ClientIP(s.cfg.TrustProxy), middleware.Recoverer, httpx.Language)
 	r.Use(httpx.SecurityHeaders, httpx.CORS(s.cfg.CORSOrigins), httpx.MaxBody(1<<20))
 
 	r.Get("/api/health", s.health)
@@ -70,8 +82,14 @@ func (s *Server) Handler() http.Handler {
 		idn.PublicRoutes(r)
 	})
 
+	// Renovar es frecuente (cada ~15 min por pestaña): límite propio, más holgado.
 	r.Group(func(r chi.Router) {
-		r.Use(s.authenticate, writeGuard)
+		r.Use(httpx.NewRateLimiter(60, 5*time.Minute).Middleware)
+		idn.SessionRoutes(r)
+	})
+
+	r.Group(func(r chi.Router) {
+		r.Use(authenticate(s.tokens, s.sessions, s.db), writeGuard)
 		for _, m := range modules {
 			m.Routes(r)
 		}
@@ -89,23 +107,30 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// authenticate valida el JWT y relee rol y estado del usuario en la base:
+// authenticate valida el access token, comprueba que su sesión no se haya
+// cerrado (logout o reutilización detectada) y relee rol y estado del usuario:
 // una desactivación o un cambio de rol aplican de inmediato aunque el token siga vigente.
-func (s *Server) authenticate(next http.Handler) http.Handler {
+func authenticate(tokens *auth.Tokens, sessions SessionChecker, db *pgxpool.Pool) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return authHandler(tokens, sessions, db, next)
+	}
+}
+
+func authHandler(tokens *auth.Tokens, sessions SessionChecker, db *pgxpool.Pool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || raw == "" {
 			httpx.Error(w, http.StatusUnauthorized, "no autenticado")
 			return
 		}
-		p, err := s.tokens.Parse(raw)
-		if err != nil {
+		p, err := tokens.Parse(raw)
+		if err != nil || !sessions.Active(r.Context(), p.SessionID) {
 			httpx.Error(w, http.StatusUnauthorized, "sesión inválida o expirada")
 			return
 		}
 		var role string
 		var active bool
-		err = s.db.QueryRow(r.Context(), `SELECT role, active FROM users WHERE id=$1 AND tenant_id=$2`, p.UserID, p.TenantID).
+		err = db.QueryRow(r.Context(), `SELECT role, active FROM users WHERE id=$1 AND tenant_id=$2`, p.UserID, p.TenantID).
 			Scan(&role, &active)
 		if err != nil || !active {
 			httpx.Error(w, http.StatusUnauthorized, "usuario inactivo")

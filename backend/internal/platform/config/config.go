@@ -12,7 +12,9 @@ type Config struct {
 	Addr        string
 	DatabaseURL string
 	JWTSecret   []byte
-	TokenTTL    time.Duration
+	AccessTTL   time.Duration // vida del access token (JWT)
+	RefreshTTL  time.Duration // un refresh token caduca si no se usa en este tiempo
+	SessionMax  time.Duration // vida máxima de una sesión aunque se renueve
 	CORSOrigins []string
 	AllowSignup bool
 	TrustProxy  bool   // confiar en X-Forwarded-For (solo detrás de un proxy propio: nginx, Render)
@@ -30,12 +32,18 @@ func env(key, def string) string {
 	return def
 }
 
+func duration(key string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(env(key, "")); err == nil && d > 0 {
+		return d
+	}
+	return def
+}
+
 func Load() (Config, error) {
 	c := Config{
 		Addr:        env("ADDR", ":"+env("PORT", "8080")), // PORT lo definen Render, Railway, Heroku…
 		DatabaseURL: env("DATABASE_URL", "postgres://orbita:orbita@localhost:5432/orbita?sslmode=disable"),
 		JWTSecret:   []byte(os.Getenv("JWT_SECRET")),
-		TokenTTL:    12 * time.Hour,
 		AllowSignup: env("ALLOW_SIGNUP", "true") == "true",
 		DemoMode:    env("DEMO_MODE", "false") == "true",
 		TrustProxy:  env("TRUST_PROXY", "false") == "true",
@@ -44,9 +52,9 @@ func Load() (Config, error) {
 		AIModel:     env("AI_MODEL", ""),
 		AITimeout:   90 * time.Second,
 	}
-	if d, err := time.ParseDuration(env("TOKEN_TTL", "12h")); err == nil {
-		c.TokenTTL = d
-	}
+	c.AccessTTL = duration("ACCESS_TOKEN_TTL", 15*time.Minute)
+	c.RefreshTTL = duration("REFRESH_TOKEN_TTL", 24*time.Hour)
+	c.SessionMax = duration("SESSION_MAX_TTL", 7*24*time.Hour)
 	if d, err := time.ParseDuration(env("AI_TIMEOUT", "90s")); err == nil {
 		c.AITimeout = d
 	}

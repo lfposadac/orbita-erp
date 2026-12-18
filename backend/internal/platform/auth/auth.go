@@ -39,6 +39,9 @@ type Principal struct {
 	TenantID string
 	Role     Role
 	Name     string
+	// SessionID es la familia de refresh tokens que originó el access token.
+	// Permite que cerrar sesión invalide también el access token vigente.
+	SessionID string
 }
 
 type ctxKey struct{}
@@ -71,6 +74,7 @@ type claims struct {
 	TenantID string `json:"tid"`
 	Role     string `json:"role"`
 	Name     string `json:"name"`
+	SID      string `json:"sid"`
 	jwt.RegisteredClaims
 }
 
@@ -81,20 +85,28 @@ type Tokens struct {
 
 func NewTokens(secret []byte, ttl time.Duration) *Tokens { return &Tokens{secret: secret, ttl: ttl} }
 
-func (t *Tokens) Issue(p Principal) (string, error) {
+// TTL es la vida del access token.
+func (t *Tokens) TTL() time.Duration { return t.ttl }
+
+// Issue firma un access token. Devuelve también su vencimiento para que el
+// cliente sepa cuándo renovarlo sin decodificar el JWT.
+func (t *Tokens) Issue(p Principal) (string, time.Time, error) {
 	now := time.Now()
+	exp := now.Add(t.ttl)
 	c := claims{
 		TenantID: p.TenantID,
 		Role:     string(p.Role),
 		Name:     p.Name,
+		SID:      p.SessionID,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   p.UserID,
 			Issuer:    "orbita",
 			IssuedAt:  jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(t.ttl)),
+			ExpiresAt: jwt.NewNumericDate(exp),
 		},
 	}
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(t.secret)
+	raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(t.secret)
+	return raw, exp, err
 }
 
 func (t *Tokens) Parse(raw string) (Principal, error) {
@@ -105,8 +117,8 @@ func (t *Tokens) Parse(raw string) (Principal, error) {
 	if err != nil {
 		return Principal{}, err
 	}
-	if c.Subject == "" || c.TenantID == "" || !ValidRole(c.Role) {
+	if c.Subject == "" || c.TenantID == "" || c.SID == "" || !ValidRole(c.Role) {
 		return Principal{}, errors.New("token incompleto")
 	}
-	return Principal{UserID: c.Subject, TenantID: c.TenantID, Role: Role(c.Role), Name: c.Name}, nil
+	return Principal{UserID: c.Subject, TenantID: c.TenantID, Role: Role(c.Role), Name: c.Name, SessionID: c.SID}, nil
 }
