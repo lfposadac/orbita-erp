@@ -1,0 +1,126 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { api } from '../../lib/api'
+import { PageHead } from '../../components/Layout'
+
+interface Msg {
+  role: 'user' | 'assistant'
+  content: string
+  steps?: { tool: string; ok: boolean }[]
+}
+
+const toolLabel: Record<string, string> = {
+  resumen_ventas: 'ventas',
+  productos_mas_vendidos: 'productos',
+  embudo_ventas: 'pipeline',
+  stock_bajo: 'inventario',
+  facturas_vencidas: 'cartera',
+  resumen_clientes: 'clientes',
+  actividades_pendientes: 'actividades',
+}
+
+const suggestions = [
+  '¿Cuánto vendimos este mes y quién vendió más?',
+  '¿Qué facturas están vencidas y cuánto suman?',
+  '¿Qué productos debo reponer?',
+  '¿Cuáles son mis 5 mejores clientes?',
+  '¿Cómo está el pipeline y cuánto esperamos cerrar?',
+]
+
+export default function AssistantPage() {
+  const status = useQuery({ queryKey: ['ai-status'], queryFn: () => api.get<{ enabled: boolean; model?: string }>('/ai/status') })
+  const [messages, setMessages] = useState<Msg[]>([])
+  const [input, setInput] = useState('')
+  const logRef = useRef<HTMLDivElement>(null)
+
+  const chat = useMutation({
+    mutationFn: (history: Msg[]) =>
+      api.post<{ answer: string; steps: { tool: string; ok: boolean }[] }>('/ai/chat', {
+        messages: history.map(({ role, content }) => ({ role, content })),
+      }),
+    onSuccess: (r) => setMessages((m) => [...m, { role: 'assistant', content: r.answer, steps: r.steps }]),
+    onError: (e) => setMessages((m) => [...m, { role: 'assistant', content: `No pude responder: ${e.message}` }]),
+  })
+
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: 'smooth' })
+  }, [messages, chat.isPending])
+
+  function ask(text: string) {
+    const q = text.trim()
+    if (!q || chat.isPending) return
+    const next = [...messages, { role: 'user' as const, content: q }]
+    setMessages(next)
+    setInput('')
+    chat.mutate(next)
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    ask(input)
+  }
+
+  if (status.data && !status.data.enabled) {
+    return (
+      <>
+        <PageHead title="Asistente" />
+        <div className="panel panel-body stack" style={{ maxWidth: 680 }}>
+          <h2>El asistente no está configurado</h2>
+          <p>
+            Órbita funciona con cualquier modelo compatible con la API de OpenAI. Para activarlo, define estas variables en el servidor y
+            reinícialo:
+          </p>
+          <pre className="small" style={{ background: 'var(--canvas)', padding: 12, borderRadius: 6, overflowX: 'auto' }}>
+            {`# Local y gratis, con Ollama
+AI_BASE_URL=http://ollama:11434/v1
+AI_MODEL=qwen2.5:7b
+
+# O cualquier proveedor en la nube
+AI_BASE_URL=https://api.openai.com/v1
+AI_API_KEY=...
+AI_MODEL=gpt-4o-mini`}
+          </pre>
+          <p className="muted small">El resto del sistema funciona igual sin asistente.</p>
+        </div>
+      </>
+    )
+  }
+
+  return (
+    <>
+      <PageHead title="Asistente" subtitle={`Pregunta por tus ventas, cartera, inventario o pipeline. Solo consulta datos; nunca modifica nada.${status.data?.model ? ` Modelo: ${status.data.model}.` : ''}`} />
+      <div className="chat">
+        <div className="chat-log" ref={logRef} aria-live="polite">
+          {messages.length === 0 && (
+            <div className="stack" style={{ margin: 'auto', maxWidth: 560, textAlign: 'center' }}>
+              <h2>¿Qué quieres saber de tu negocio?</h2>
+              <div className="suggestions" style={{ justifyContent: 'center' }}>
+                {suggestions.map((s) => (
+                  <button key={s} onClick={() => ask(s)}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {messages.map((m, i) => (
+            <div key={i} className={`msg ${m.role}`}>
+              {m.role === 'assistant' ? <Markdown remarkPlugins={[remarkGfm]}>{m.content}</Markdown> : m.content}
+              {m.steps && m.steps.length > 0 && (
+                <div className="steps">Consultó: {[...new Set(m.steps.map((s) => toolLabel[s.tool] ?? s.tool))].join(', ')}</div>
+              )}
+            </div>
+          ))}
+          {chat.isPending && <div className="msg assistant muted">Consultando tus datos…</div>}
+        </div>
+        <form className="chat-form" onSubmit={submit}>
+          <input className="input" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Escribe tu pregunta" aria-label="Pregunta para el asistente" maxLength={4000} />
+          <button className="btn primary" disabled={chat.isPending || !input.trim()}>
+            Preguntar
+          </button>
+        </form>
+      </div>
+    </>
+  )
+}

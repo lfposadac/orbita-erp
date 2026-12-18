@@ -1,0 +1,59 @@
+# AGENTS.md
+
+Guía para agentes de IA (Claude Code, Codex, Cursor…) que trabajan en este repositorio. Las personas pueden leerla también: es el resumen más corto de cómo está hecho Órbita.
+
+## Qué es
+
+ERP + CRM multiempresa para pymes. Backend Go 1.26 + PostgreSQL 16; frontend React 19 + TypeScript + Vite. Asistente de IA opcional y agnóstico de proveedor. Interfaz y mensajes al usuario en español; código e identificadores en inglés.
+
+## Mapa
+
+| Ruta | Contenido |
+| --- | --- |
+| `backend/internal/platform/` | auth (JWT, bcrypt, roles), config, database (pool + migraciones embebidas), httpx (errores, validación, `EnsureOwned`, middleware) |
+| `backend/internal/modules/<m>/` | Un paquete por módulo: `module.go` (Handler + Routes) y `handler.go` |
+| `backend/internal/server/` | Router, autenticación, `writeGuard`, montaje de módulos; pruebas de integración |
+| `backend/internal/llm/` | Cliente Chat Completions compatible con OpenAI |
+| `backend/cmd/api`, `backend/cmd/seed` | Servidor y datos demo |
+| `frontend/src/features/<dominio>/` | Pantallas |
+| `frontend/src/lib/` | Cliente API, sesión, tipos, formato |
+| `docs/` | Arquitectura, API, seguridad, IA, despliegue, ADRs |
+
+## Comandos
+
+```bash
+make db && make seed      # PostgreSQL local + datos demo
+make api                  # :8080
+make web                  # :5173
+make test                 # integración contra PostgreSQL real, con -race
+make lint                 # gofmt, vet, eslint, tsc
+make security             # gosec, govulncheck, npm audit
+```
+
+## Reglas que no se rompen
+
+1. **Multi-tenant:** toda consulta filtra por `tenant_id` del `httpx.Principal(r)`. Nunca se acepta un tenant desde el cuerpo, la URL ni el modelo de IA.
+2. **IDOR:** todo ID del cliente que se guarde como referencia pasa por `httpx.EnsureOwned`.
+3. **Dinero:** `numeric` en PostgreSQL; los totales los calcula la base (columnas generadas). El cliente nunca envía totales.
+4. **Stock:** solo cambia por movimientos (`inventory.MoveStock`, ajustes) dentro de transacciones con `FOR UPDATE`.
+5. **Migraciones:** archivo nuevo numerado; nunca editar uno aplicado.
+6. **Errores:** `httpx.Errf(status, "mensaje")` para el usuario; lo demás por `h.Fail`, que no filtra detalles.
+7. **Asistente:** herramientas de solo lectura, tenant por cierre, parámetros acotados.
+8. **Pruebas:** toda funcionalidad nueva con prueba de integración, incluida una de aislamiento entre empresas.
+9. **Frontend:** TanStack Query para datos remotos, invalidar claves tras mutar, sin librerías de UI nuevas, accesibilidad básica.
+
+## Skills
+
+Hay skills en `.claude/skills/` (ver `docs/skills.md`). Úsalas:
+
+- Al agregar un módulo: `orbita-new-module`.
+- Al ampliar el asistente: `orbita-ai-tool`.
+- Al terminar cualquier cambio: `orbita-pre-merge`.
+- Para Go: `golang-security`, `golang-error-handling`, `golang-testing`, `golang-code-style`.
+- Para SQL: `supabase-postgres-best-practices`.
+- Para React/UI: `vercel-react-best-practices`, `web-design-guidelines`, `frontend-design`, `webapp-testing`.
+- Para Docker: `docker-compose-patterns`. Auditorías: `security-review`.
+
+## Al terminar
+
+Reporta qué cambió, qué pruebas corriste y su resultado, y cualquier verificación que no pudiste ejecutar.

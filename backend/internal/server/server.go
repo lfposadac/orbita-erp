@@ -1,0 +1,129 @@
+// Package server arma el router HTTP: middleware transversal, autenticación
+// y el montaje de las rutas de cada módulo.
+package server
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"orbita/internal/llm"
+	"orbita/internal/modules/assistant"
+	"orbita/internal/modules/crm"
+	"orbita/internal/modules/identity"
+	"orbita/internal/modules/inventory"
+	"orbita/internal/modules/reports"
+	"orbita/internal/modules/sales"
+	"orbita/internal/platform/auth"
+	"orbita/internal/platform/config"
+	"orbita/internal/platform/httpx"
+)
+
+// Module es lo que cada módulo de negocio expone al servidor.
+type Module interface {
+	Routes(r chi.Router)
+}
+
+type Server struct {
+	cfg    config.Config
+	db     *pgxpool.Pool
+	tokens *auth.Tokens
+	log    *slog.Logger
+}
+
+func New(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) *Server {
+	return &Server{cfg: cfg, db: pool, tokens: auth.NewTokens(cfg.JWTSecret, cfg.TokenTTL), log: log}
+}
+
+func (s *Server) Handler() http.Handler {
+	base := httpx.Base{DB: s.db, Log: s.log}
+
+	var model *llm.Client
+	if s.cfg.AIEnabled() {
+		model = llm.NewClient(s.cfg.AIBaseURL, s.cfg.AIAPIKey, s.cfg.AIModel, s.cfg.AITimeout)
+	}
+
+	idn := identity.New(base, s.tokens, s.cfg.AllowSignup)
+	modules := []Module{
+		idn,
+		crm.New(base),
+		inventory.New(base),
+		sales.New(base),
+		reports.New(base),
+		assistant.New(base, model),
+	}
+
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer)
+	r.Use(httpx.SecurityHeaders, httpx.CORS(s.cfg.CORSOrigins), httpx.MaxBody(1<<20))
+
+	r.Get("/api/health", s.health)
+
+	r.Group(func(r chi.Router) {
+		r.Use(httpx.NewRateLimiter(10, 5*time.Minute).Middleware)
+		idn.PublicRoutes(r)
+	})
+
+	r.Group(func(r chi.Router) {
+		r.Use(s.authenticate, writeGuard)
+		for _, m := range modules {
+			m.Routes(r)
+		}
+	})
+	return r
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.db.Ping(ctx); err != nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "base de datos no disponible")
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// authenticate valida el JWT y relee rol y estado del usuario en la base:
+// una desactivación o un cambio de rol aplican de inmediato aunque el token siga vigente.
+func (s *Server) authenticate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || raw == "" {
+			httpx.Error(w, http.StatusUnauthorized, "no autenticado")
+			return
+		}
+		p, err := s.tokens.Parse(raw)
+		if err != nil {
+			httpx.Error(w, http.StatusUnauthorized, "sesión inválida o expirada")
+			return
+		}
+		var role string
+		var active bool
+		err = s.db.QueryRow(r.Context(), `SELECT role, active FROM users WHERE id=$1 AND tenant_id=$2`, p.UserID, p.TenantID).
+			Scan(&role, &active)
+		if err != nil || !active {
+			httpx.Error(w, http.StatusUnauthorized, "usuario inactivo")
+			return
+		}
+		p.Role = auth.Role(role)
+		next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
+	})
+}
+
+// writeGuard impide que el rol viewer modifique datos. El chat de IA es de solo lectura.
+func writeGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, _ := auth.From(r.Context())
+		if r.Method != http.MethodGet && r.URL.Path != "/api/ai/chat" && !p.Role.CanWrite() {
+			httpx.Error(w, http.StatusForbidden, "tu rol es de solo lectura")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

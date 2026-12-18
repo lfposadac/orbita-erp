@@ -1,0 +1,168 @@
+# Arquitectura
+
+Órbita es un **monolito modular**: un solo binario Go y una sola base de datos, organizados en módulos de negocio con límites claros. Es la forma más simple de operar (un despliegue, transacciones ACID entre módulos) sin pagar la complejidad de microservicios antes de necesitarla. La razón completa está en el [ADR 0001](adr/0001-monolito-modular.md).
+
+## Estructura del repositorio
+
+```
+orbita-erp/
+├── backend/
+│   ├── cmd/
+│   │   ├── api/            # punto de entrada del servidor HTTP
+│   │   └── seed/           # genera la empresa demo usando la propia API
+│   └── internal/
+│       ├── platform/       # piezas transversales, sin lógica de negocio
+│       │   ├── auth/       # bcrypt, JWT, roles, principal en el contexto
+│       │   ├── config/     # configuración por variables de entorno
+│       │   ├── database/   # pool pgx + migraciones SQL embebidas
+│       │   └── httpx/      # JSON, errores, validación, aislamiento multi-tenant, middleware
+│       ├── llm/            # cliente agnóstico para APIs compatibles con OpenAI
+│       ├── modules/        # un paquete por capacidad de negocio
+│       │   ├── identity/   # empresas, usuarios, sesiones, auditoría
+│       │   ├── crm/        # contactos, pipeline, actividades
+│       │   ├── inventory/  # productos y kardex
+│       │   ├── sales/      # cotización → pedido → factura → pagos
+│       │   ├── reports/    # consultas analíticas y tablero
+│       │   └── assistant/  # asistente de IA con herramientas de solo lectura
+│       └── server/         # router, autenticación, autorización, montaje de módulos
+├── frontend/
+│   └── src/
+│       ├── lib/            # cliente API, sesión, formato, tipos
+│       ├── components/     # UI compartida (layout, modal, toasts, gráfico)
+│       └── features/       # una carpeta por pantalla/dominio
+├── docs/                   # esta documentación + ADRs + capturas
+├── .claude/skills/         # skills para agentes de IA (ver docs/skills.md)
+├── compose.yaml            # stack completo
+└── Makefile                # atajos de desarrollo
+```
+
+## Reglas de dependencia
+
+```mermaid
+flowchart TD
+  cmd[cmd/api, cmd/seed] --> server
+  server --> modules
+  server --> platform
+  modules --> platform
+  assistant --> reports & crm & llm
+  reports --> crm
+  sales --> inventory
+  platform -.no depende de.-> modules
+```
+
+1. `platform` no conoce a ningún módulo.
+2. Los módulos dependen de `platform` y, solo cuando hay una relación de negocio real, de otro módulo a través de funciones exportadas (`sales` usa `inventory.MoveStock`; `assistant` usa las consultas de `reports`). No hay dependencias circulares; el compilador de Go las prohíbe.
+3. Cada módulo expone un `Handler` con `Routes(chi.Router)`. El servidor solo los monta; no conoce sus detalles.
+
+## Ciclo de vida de una petición
+
+```mermaid
+sequenceDiagram
+  participant C as Cliente
+  participant MW as Middleware
+  participant H as Handler del módulo
+  participant DB as PostgreSQL
+  C->>MW: POST /api/documents/{id}/convert (Bearer JWT)
+  MW->>MW: RequestID, RealIP, Recoverer, cabeceras, CORS, límite de cuerpo
+  MW->>MW: authenticate: valida firma, algoritmo, emisor y expiración
+  MW->>DB: SELECT role, active FROM users WHERE id=? AND tenant_id=?
+  MW->>MW: writeGuard: el rol viewer no puede escribir
+  MW->>H: contexto con Principal{UserID, TenantID, Role}
+  H->>DB: BEGIN y SELECT ... FOR UPDATE (bloquea el documento)
+  H->>DB: valida transición, crea pedido, copia líneas, descuenta stock
+  H->>DB: INSERT audit_log y COMMIT
+  H-->>C: 201 + documento nuevo
+```
+
+## Multiempresa
+
+Se usa **esquema compartido con columna `tenant_id`** ([ADR 0002](adr/0002-multitenancy-esquema-compartido.md)):
+
+- Todas las tablas de negocio tienen `tenant_id`, y **toda** consulta filtra por el tenant del token, nunca por uno que venga en el cuerpo o la URL.
+- Las llaves foráneas no saben de tenants, así que cualquier ID referenciado en una escritura pasa por `httpx.EnsureOwned`, que confirma que pertenece a la misma empresa. Sin esto, un usuario podría enlazar el cliente de otra empresa adivinando su UUID (IDOR).
+- `TestTenantIsolation` intenta leer, editar, borrar y referenciar datos ajenos y espera 404/400 en todos los casos.
+
+## Modelo de datos
+
+```mermaid
+erDiagram
+  tenants ||--o{ users : tiene
+  tenants ||--o{ contacts : tiene
+  tenants ||--o{ products : tiene
+  tenants ||--o{ pipeline_stages : define
+  contacts ||--o{ contacts : "persona pertenece a empresa"
+  contacts ||--o{ deals : ""
+  pipeline_stages ||--o{ deals : ""
+  contacts ||--o{ activities : ""
+  deals ||--o{ activities : ""
+  contacts ||--o{ documents : ""
+  documents ||--o{ document_lines : contiene
+  documents ||--o{ documents : "origen (cotización → pedido → factura)"
+  products ||--o{ document_lines : ""
+  documents ||--o{ payments : "factura recibe"
+  products ||--o{ stock_movements : kardex
+  documents ||--o{ stock_movements : "pedido genera"
+  tenants ||--o{ audit_log : registra
+```
+
+Decisiones relevantes:
+
+- **Un solo tipo `documents`** para cotizaciones, pedidos y facturas, con `kind` y `source_id`. Así la conversión copia líneas sin duplicar esquemas y la trazabilidad (de qué cotización salió una factura) es una consulta.
+- **Importes calculados por PostgreSQL** en columnas generadas `numeric` (`line_subtotal`, `line_tax`), con redondeo a 2 decimales por línea. Ver [ADR 0003](adr/0003-dinero-en-postgres.md).
+- **Stock como libro mayor:** `products.stock` es un saldo y `stock_movements` el detalle. Ninguna ruta edita el stock directamente; solo pedidos, anulaciones y ajustes con motivo ([ADR 0005](adr/0005-inventario-con-bloqueos.md)).
+- **Numeración consecutiva por empresa y tipo** con `doc_sequences` (`INSERT … ON CONFLICT DO UPDATE … RETURNING`) dentro de la transacción del documento: no hay huecos por documentos fallidos.
+- **Auditoría** en `audit_log` con usuario, acción, entidad y un resumen JSON.
+
+## Máquina de estados de ventas
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "Cotización: borrador" as q_draft
+  state "Cotización: enviada" as q_sent
+  state "Cotización: aceptada" as q_acc
+  state "Cotización: rechazada" as q_rej
+  state "Pedido: confirmado" as o_conf
+  state "Pedido: entregado" as o_del
+  state "Pedido: anulado" as o_can
+  state "Factura: pendiente" as i_iss
+  state "Factura: pago parcial" as i_par
+  state "Factura: pagada" as i_paid
+  state "Factura: anulada" as i_void
+
+  [*] --> q_draft
+  q_draft --> q_sent
+  q_sent --> q_draft
+  q_draft --> q_acc
+  q_sent --> q_acc
+  q_draft --> q_rej
+  q_sent --> q_rej
+  q_rej --> q_draft
+  q_draft --> o_conf: convertir (descuenta stock)
+  q_sent --> o_conf: convertir
+  q_acc --> o_conf: convertir
+  o_conf --> o_del
+  o_conf --> o_can: anular (devuelve stock)
+  o_del --> o_can: anular
+  o_conf --> i_iss: facturar
+  o_del --> i_iss: facturar
+  i_iss --> i_par: pago parcial
+  i_par --> i_paid: pago final
+  i_iss --> i_paid: pago total
+  i_iss --> i_void: anular sin pagos
+  i_void --> o_conf: el pedido vuelve a facturable
+```
+
+Cada transición se ejecuta en una transacción que primero bloquea la fila del documento (`SELECT … FOR UPDATE`). Dos usuarios que facturan el mismo pedido al mismo tiempo no pueden generar dos facturas.
+
+## Migraciones
+
+Son archivos SQL en `backend/internal/platform/database/migrations/`, embebidos en el binario con `go:embed`. Al arrancar, la API toma un *advisory lock* de PostgreSQL (para que varias réplicas no migren a la vez) y aplica en orden las que falten, cada una en su propia transacción. Para cambiar el esquema se agrega un archivo nuevo (`002_…sql`); nunca se edita uno ya aplicado.
+
+## Frontend
+
+- **Por funcionalidad:** cada pantalla vive en `src/features/<dominio>`; lo compartido en `components/` y `lib/`.
+- **Datos remotos con TanStack Query:** caché, deduplicación e invalidación por clave (`['documents']`, `['products']`…). El pipeline usa actualización optimista con reversión si la API falla.
+- **Carga diferida** de las pantallas menos usadas con `React.lazy`; el asistente (que incluye el renderizador de Markdown) solo se descarga al abrirlo.
+- **Sin dependencias de UI:** CSS propio con variables, componentes nativos accesibles (`<dialog>` para modales, `aria-pressed` en filtros, foco visible) e impresión de documentos con `@media print`.
+- El backend es la fuente de verdad de los cálculos; el editor de documentos calcula totales en vivo con el mismo redondeo solo para mostrar.

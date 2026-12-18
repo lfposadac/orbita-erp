@@ -1,0 +1,45 @@
+---
+name: orbita-pre-merge
+description: Lista de verificación antes de dar por terminado un cambio en Órbita o abrir un pull request (pruebas, seguridad, lint, documentación). Úsala al terminar cualquier tarea de código en este repositorio.
+---
+
+# Verificación antes de integrar
+
+Ejecuta todo y corrige lo que falle antes de reportar el trabajo como terminado. Si algo no se puede ejecutar en el entorno (por ejemplo, no hay PostgreSQL), dilo explícitamente en el resumen en vez de omitirlo en silencio.
+
+## Comandos
+
+```bash
+make lint       # gofmt, go vet, eslint, tsc
+make test       # requiere PostgreSQL: make db
+make security   # gosec, govulncheck, npm audit
+cd frontend && npm run build
+```
+
+## Revisión manual
+
+**Aislamiento y permisos**
+- [ ] Cada consulta nueva filtra por `tenant_id` del `Principal`.
+- [ ] Cada ID que llega del cliente y se referencia pasa por `httpx.EnsureOwned`.
+- [ ] Hay una prueba de aislamiento entre empresas para lo nuevo.
+- [ ] Las acciones de escritura se ocultan en la UI para `viewer` y el backend las rechaza.
+
+**Datos**
+- [ ] Cambios de esquema en una migración nueva; ninguna migración existente editada.
+- [ ] Dinero en `numeric`, nunca `float` en SQL.
+- [ ] Operaciones dependientes de estado dentro de transacción con `FOR UPDATE`.
+
+**Seguridad** (skills `golang-security` y `security-review`)
+- [ ] SQL parametrizado; sin concatenar entrada del usuario.
+- [ ] Errores al cliente sin detalles internos.
+- [ ] Sin secretos en código, logs ni commits.
+
+**Frontend** (skills `vercel-react-best-practices` y `web-design-guidelines`)
+- [ ] Consultas independientes en paralelo (`useQueries`), no en cascada.
+- [ ] Invalidación de las claves de TanStack Query afectadas.
+- [ ] Campos con etiqueta, foco visible, textos en español con mayúscula inicial.
+
+**Documentación**
+- [ ] `docs/api.md` actualizado si cambió la API.
+- [ ] ADR nuevo si hubo una decisión de diseño relevante.
+- [ ] `CHANGELOG.md` con una línea en "Sin publicar".

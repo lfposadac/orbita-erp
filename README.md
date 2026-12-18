@@ -1,0 +1,125 @@
+# Órbita: ERP + CRM para pymes
+
+Órbita reúne en una sola aplicación lo que una pyme comercial necesita para vender: clientes, pipeline, cotizaciones, pedidos, facturas, cartera e inventario. Además trae un asistente de IA que responde preguntas sobre el negocio con los datos reales de la empresa, **con el modelo que tú elijas**: local y gratuito con Ollama, o cualquier proveedor compatible con la API de OpenAI.
+
+Es multiempresa (SaaS) desde el diseño, se despliega con un solo `docker compose up` y no depende de ningún proveedor de IA para funcionar.
+
+![Tablero principal](docs/screenshots/dashboard.png)
+
+## Qué hace
+
+| Módulo | Funcionalidad |
+| --- | --- |
+| **CRM** | Contactos (empresas y personas), pipeline kanban con arrastrar y soltar, probabilidad por etapa, actividades (llamadas, reuniones, tareas, notas) |
+| **Ventas** | Cotización → pedido → factura sin volver a digitar, numeración consecutiva por empresa, descuentos e IVA por línea, pagos parciales, cartera vencida, impresión/PDF |
+| **Inventario** | Catálogo con costo y margen, stock que se descuenta al confirmar pedidos, ajustes con motivo, kardex de movimientos, alertas de stock mínimo |
+| **Análisis** | Tablero con ventas por mes, cartera, pipeline ponderado, tasa de cierre, productos más vendidos |
+| **Asistente IA** | Preguntas en lenguaje natural ("¿qué facturas están vencidas?"), respondidas con herramientas de solo lectura sobre los datos de la empresa |
+| **Administración** | Usuarios con roles (dueño, admin, ventas, solo lectura), configuración de moneda e IVA, registro de auditoría |
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/pipeline.png" alt="Pipeline comercial"></td>
+    <td><img src="docs/screenshots/factura.png" alt="Factura con pago parcial"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/inventario.png" alt="Inventario"></td>
+    <td><img src="docs/screenshots/asistente.png" alt="Asistente de IA"></td>
+  </tr>
+</table>
+
+## Stack
+
+- **Backend:** Go 1.26, [chi](https://github.com/go-chi/chi), [pgx](https://github.com/jackc/pgx), PostgreSQL 16, JWT, bcrypt
+- **Frontend:** React 19, TypeScript, Vite, TanStack Query, React Router; CSS propio sin framework
+- **IA:** cliente propio para la API Chat Completions de OpenAI (funciona con Ollama, OpenAI, Groq, OpenRouter, DeepSeek, Mistral, vLLM, LM Studio…)
+- **Infra:** Docker multi-stage (imagen distroless sin shell, usuario no root), nginx sin privilegios, GitHub Actions
+
+## Inicio rápido
+
+### Con Docker (recomendado)
+
+```bash
+git clone https://github.com/lfposadac/orbita-erp.git && cd orbita-erp
+cp .env.example .env
+# edita .env: POSTGRES_PASSWORD y JWT_SECRET (openssl rand -base64 48)
+docker compose up -d --build
+docker compose run --rm api /seed      # opcional: empresa demo con 6 meses de datos
+```
+
+Abre <http://localhost:8080> y entra con **demo@orbita.dev** / **demo-orbita-2026**.
+
+Para activar el asistente con un modelo local y gratuito:
+
+```bash
+docker compose --profile ai up -d
+docker compose exec ollama ollama pull qwen2.5:7b
+# en .env: AI_BASE_URL=http://ollama:11434/v1 y AI_MODEL=qwen2.5:7b
+docker compose up -d api
+```
+
+### En modo desarrollo
+
+```bash
+make db      # PostgreSQL en Docker
+make seed    # datos demo
+make api     # API en :8080
+make web     # frontend en :5173 con recarga en caliente
+make test    # pruebas unitarias e integración
+```
+
+Más detalle en [docs/development.md](docs/development.md).
+
+## Arquitectura en una imagen
+
+```mermaid
+flowchart LR
+  B[Navegador<br/>React SPA] -->|/api + JWT| N[nginx]
+  N --> API
+  subgraph API[API Go: monolito modular]
+    direction TB
+    S[server: router, auth, roles] --> M1[identity] & M2[crm] & M3[inventory] & M4[sales] & M5[reports] & M6[assistant]
+    M4 --> M3
+    M6 --> M5
+  end
+  API --> P[(PostgreSQL)]
+  M6 -.->|API compatible OpenAI| L[Ollama / OpenAI / Groq / ...]
+```
+
+Monolito modular: cada módulo de negocio es un paquete Go con sus rutas, validaciones y consultas; la plataforma compartida (`internal/platform`) resuelve auth, base de datos, errores y aislamiento entre empresas. Detalle completo en [docs/architecture.md](docs/architecture.md) y las decisiones en [docs/adr/](docs/adr/).
+
+## Seguridad
+
+La seguridad no es una capa al final, está en el diseño:
+
+- **Aislamiento entre empresas** en cada consulta, y verificación de que todo ID referenciado (cliente, producto, etapa…) pertenezca a la misma empresa, para evitar IDOR. Hay pruebas que intentan cruzar datos entre empresas.
+- **Inventario sin sobreventa:** bloqueo de filas en PostgreSQL; una prueba lanza 10 pedidos simultáneos sobre 5 unidades y verifica que solo 5 pasen.
+- **Dinero exacto:** los importes los calcula PostgreSQL con `numeric` en columnas generadas, no con `float`.
+- **Autenticación:** bcrypt (costo 12), JWT HS256 con algoritmo fijo, emisor y expiración obligatorios; el rol y el estado del usuario se releen en cada petición, así desactivar a alguien tiene efecto inmediato.
+- **Asistente de IA de solo lectura**, con el tenant fijado por el servidor (el modelo nunca elige de qué empresa consulta) y defensas contra inyección de prompts.
+- Rate limiting en login, cabeceras de seguridad y CSP estricta, límite de tamaño de peticiones, errores sin detalles internos, auditoría de cambios.
+- CI con `gosec` (SAST), `govulncheck`, `npm audit` y pruebas con detector de condiciones de carrera.
+
+Modelo de amenazas (STRIDE), controles y limitaciones conocidas: [docs/security.md](docs/security.md).
+
+## Documentación
+
+| Documento | Contenido |
+| --- | --- |
+| [Arquitectura](docs/architecture.md) | Módulos, flujo de una petición, modelo de datos, multiempresa, transacciones |
+| [API](docs/api.md) | Referencia de endpoints con ejemplos |
+| [Asistente de IA](docs/ai-assistant.md) | Cómo funciona, proveedores, cómo agregar herramientas |
+| [Seguridad](docs/security.md) | STRIDE, controles, limitaciones y hoja de ruta |
+| [Despliegue](docs/deployment.md) | Docker, variables de entorno, TLS, respaldos, actualizaciones |
+| [Desarrollo](docs/development.md) | Entorno local, pruebas, convenciones, cómo agregar un módulo |
+| [Decisiones (ADR)](docs/adr/) | Por qué se eligió cada pieza importante |
+| [Skills para agentes](docs/skills.md) | Skills de IA instaladas en el repo y cómo usarlas |
+| [Roadmap](docs/roadmap.md) | Lo que sigue: facturación electrónica DIAN, compras, multi-bodega… |
+
+## Trabajar con agentes de IA
+
+El repositorio está preparado para trabajar con Claude Code, Codex, Cursor u otros agentes: [AGENTS.md](AGENTS.md) describe la arquitectura y las reglas del proyecto, y `.claude/skills/` incluye skills de [skills.sh](https://skills.sh) para Go, React, PostgreSQL, seguridad y Docker, más skills propias para agregar módulos y herramientas del asistente. Ver [docs/skills.md](docs/skills.md).
+
+## Autor
+
+**Luis Fernando Posada Cano**, desarrollador full stack. [github.com/lfposadac](https://github.com/lfposadac)

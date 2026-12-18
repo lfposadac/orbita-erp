@@ -1,0 +1,64 @@
+# Órbita: stack completo.
+#   cp .env.example .env   # y define JWT_SECRET y POSTGRES_PASSWORD
+#   docker compose up -d --build
+#   docker compose run --rm api /seed          # datos demo (opcional)
+#   docker compose --profile ai up -d          # + modelo local con Ollama (opcional)
+name: orbita
+
+services:
+  db:
+    image: postgres:16.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: orbita
+      POSTGRES_DB: orbita
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}
+      TZ: ${TZ:-America/Bogota}
+      PGTZ: ${TZ:-America/Bogota}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orbita -d orbita"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://orbita:${POSTGRES_PASSWORD}@db:5432/orbita?sslmode=disable
+      TZ: ${TZ:-America/Bogota}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/orbita", "-healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Modelo de IA local y gratuito. Actívalo con: docker compose --profile ai up -d
+  # Luego descarga un modelo: docker compose exec ollama ollama pull qwen2.5:7b
+  ollama:
+    image: ollama/ollama:${OLLAMA_VERSION:-0.12.0}
+    profiles: ["ai"]
+    restart: unless-stopped
+    volumes:
+      - ollama-data:/root/.ollama
+
+volumes:
+  db-data:
+  ollama-data:

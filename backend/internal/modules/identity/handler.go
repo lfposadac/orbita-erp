@@ -1,0 +1,351 @@
+package identity
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"orbita/internal/platform/auth"
+	"orbita/internal/platform/httpx"
+)
+
+type signupReq struct {
+	Company  string `json:"company"`
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type authResp struct {
+	Token string `json:"token"`
+	User  meResp `json:"user"`
+}
+
+type meResp struct {
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	Email    string  `json:"email"`
+	Role     string  `json:"role"`
+	TenantID string  `json:"tenant_id"`
+	Company  string  `json:"company"`
+	Currency string  `json:"currency"`
+	TaxRate  float64 `json:"tax_rate"`
+}
+
+func validPassword(pw string) error {
+	if len(pw) < 10 || len(pw) > 72 {
+		return httpx.Errf(http.StatusBadRequest, "la contraseña debe tener entre 10 y 72 caracteres")
+	}
+	return nil
+}
+
+var defaultStages = []struct {
+	name      string
+	prob      int
+	won, lost bool
+}{
+	{"Prospecto", 10, false, false},
+	{"Calificado", 30, false, false},
+	{"Propuesta", 60, false, false},
+	{"Negociación", 80, false, false},
+	{"Ganado", 100, true, false},
+	{"Perdido", 0, false, true},
+}
+
+// CreateTenant crea empresa, usuario dueño y etapas por defecto. También lo usa el seed.
+func CreateTenant(ctx context.Context, tx pgx.Tx, company, name, email, password string) (tenantID, userID string, err error) {
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		return "", "", err
+	}
+	if err = tx.QueryRow(ctx, `INSERT INTO tenants(name) VALUES ($1) RETURNING id`, company).Scan(&tenantID); err != nil {
+		return
+	}
+	if err = tx.QueryRow(ctx, `INSERT INTO users(tenant_id,name,email,password_hash,role) VALUES ($1,$2,$3,$4,'owner') RETURNING id`,
+		tenantID, name, email, hash).Scan(&userID); err != nil {
+		return
+	}
+	for i, st := range defaultStages {
+		if _, err = tx.Exec(ctx, `INSERT INTO pipeline_stages(tenant_id,name,position,probability,is_won,is_lost) VALUES ($1,$2,$3,$4,$5,$6)`,
+			tenantID, st.name, i, st.prob, st.won, st.lost); err != nil {
+			return
+		}
+	}
+	return
+}
+
+func (h *Handler) signup(w http.ResponseWriter, r *http.Request) {
+	if !h.allowSignup {
+		httpx.Error(w, http.StatusForbidden, "el registro público está deshabilitado")
+		return
+	}
+	var req signupReq
+	if err := httpx.Decode(r, &req); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	req.Company, req.Name = httpx.Trim(req.Company, 120), httpx.Trim(req.Name, 120)
+	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	if req.Company == "" || req.Name == "" || !httpx.ValidEmail(req.Email) {
+		httpx.Error(w, http.StatusBadRequest, "empresa, nombre y un email válido son obligatorios")
+		return
+	}
+	if err := validPassword(req.Password); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	var tenantID, userID string
+	err := pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
+		var err error
+		tenantID, userID, err = CreateTenant(r.Context(), tx, req.Company, req.Name, req.Email, req.Password)
+		return err
+	})
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	h.respondAuth(w, r, userID, tenantID, http.StatusCreated)
+}
+
+func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := httpx.Decode(r, &req); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	var id, tenantID, hash string
+	var active bool
+	err := h.DB.QueryRow(r.Context(), `SELECT id, tenant_id, password_hash, active FROM users WHERE lower(email)=lower($1)`,
+		strings.TrimSpace(req.Email)).Scan(&id, &tenantID, &hash, &active)
+	if err != nil {
+		auth.BurnTime(req.Password)
+		httpx.Error(w, http.StatusUnauthorized, "credenciales inválidas")
+		return
+	}
+	if !auth.CheckPassword(hash, req.Password) || !active {
+		httpx.Error(w, http.StatusUnauthorized, "credenciales inválidas")
+		return
+	}
+	h.respondAuth(w, r, id, tenantID, http.StatusOK)
+}
+
+func (h *Handler) loadMe(ctx context.Context, userID, tenantID string) (meResp, error) {
+	var m meResp
+	err := h.DB.QueryRow(ctx, `
+		SELECT u.id, u.name, u.email, u.role, t.id, t.name, t.currency, t.tax_rate::float8
+		FROM users u JOIN tenants t ON t.id=u.tenant_id
+		WHERE u.id=$1 AND u.tenant_id=$2`, userID, tenantID).
+		Scan(&m.ID, &m.Name, &m.Email, &m.Role, &m.TenantID, &m.Company, &m.Currency, &m.TaxRate)
+	return m, err
+}
+
+func (h *Handler) respondAuth(w http.ResponseWriter, r *http.Request, userID, tenantID string, status int) {
+	m, err := h.loadMe(r.Context(), userID, tenantID)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	tok, err := h.tokens.Issue(auth.Principal{UserID: m.ID, TenantID: m.TenantID, Role: auth.Role(m.Role), Name: m.Name})
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, status, authResp{Token: tok, User: m})
+}
+
+func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
+	p := httpx.Principal(r)
+	m, err := h.loadMe(r.Context(), p.UserID, p.TenantID)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, m)
+}
+
+func (h *Handler) updateSettings(w http.ResponseWriter, r *http.Request) {
+	p := httpx.Principal(r)
+	if !p.Role.CanManage() {
+		httpx.Error(w, http.StatusForbidden, "solo owner o admin")
+		return
+	}
+	var req struct {
+		Company  string  `json:"company"`
+		Currency string  `json:"currency"`
+		TaxRate  float64 `json:"tax_rate"`
+	}
+	if err := httpx.Decode(r, &req); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	req.Company = httpx.Trim(req.Company, 120)
+	req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
+	if req.Company == "" || len(req.Currency) != 3 || req.TaxRate < 0 || req.TaxRate > 100 {
+		httpx.Error(w, http.StatusBadRequest, "datos de configuración inválidos")
+		return
+	}
+	if _, err := h.DB.Exec(r.Context(), `UPDATE tenants SET name=$2, currency=$3, tax_rate=$4 WHERE id=$1`,
+		p.TenantID, req.Company, req.Currency, req.TaxRate); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	h.Audit(r.Context(), h.DB, p, "update", "settings", "", req)
+	h.me(w, r)
+}
+
+type userRow struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Email     string    `json:"email"`
+	Role      string    `json:"role"`
+	Active    bool      `json:"active"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
+	p := httpx.Principal(r)
+	rows, err := h.DB.Query(r.Context(), `SELECT id,name,email,role,active,created_at FROM users WHERE tenant_id=$1 ORDER BY name`, p.TenantID)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (userRow, error) {
+		var u userRow
+		err := row.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Active, &u.CreatedAt)
+		return u, err
+	})
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
+	p := httpx.Principal(r)
+	if !p.Role.CanManage() {
+		httpx.Error(w, http.StatusForbidden, "solo owner o admin")
+		return
+	}
+	var req struct {
+		Name     string `json:"name"`
+		Email    string `json:"email"`
+		Password string `json:"password"`
+		Role     string `json:"role"`
+	}
+	if err := httpx.Decode(r, &req); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	req.Name = httpx.Trim(req.Name, 120)
+	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	if req.Name == "" || !httpx.ValidEmail(req.Email) || !auth.ValidRole(req.Role) || req.Role == "owner" {
+		httpx.Error(w, http.StatusBadRequest, "nombre, email y rol (admin, sales o viewer) son obligatorios")
+		return
+	}
+	if err := validPassword(req.Password); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	hash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	var u userRow
+	err = h.DB.QueryRow(r.Context(), `INSERT INTO users(tenant_id,name,email,password_hash,role) VALUES ($1,$2,$3,$4,$5)
+		RETURNING id,name,email,role,active,created_at`, p.TenantID, req.Name, req.Email, hash, req.Role).
+		Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Active, &u.CreatedAt)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	h.Audit(r.Context(), h.DB, p, "create", "user", u.ID, map[string]string{"email": u.Email, "role": u.Role})
+	httpx.JSON(w, http.StatusCreated, u)
+}
+
+func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
+	p := httpx.Principal(r)
+	if !p.Role.CanManage() {
+		httpx.Error(w, http.StatusForbidden, "solo owner o admin")
+		return
+	}
+	id, err := httpx.PathID(r)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	var req struct {
+		Role   *string `json:"role"`
+		Active *bool   `json:"active"`
+	}
+	if err := httpx.Decode(r, &req); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	var curRole string
+	if err := h.DB.QueryRow(r.Context(), `SELECT role FROM users WHERE id=$1 AND tenant_id=$2`, id, p.TenantID).Scan(&curRole); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	if curRole == "owner" || id == p.UserID {
+		httpx.Error(w, http.StatusBadRequest, "no puedes modificar al dueño ni tu propio usuario")
+		return
+	}
+	if req.Role != nil && (!auth.ValidRole(*req.Role) || *req.Role == "owner") {
+		httpx.Error(w, http.StatusBadRequest, "rol inválido")
+		return
+	}
+	var u userRow
+	err = h.DB.QueryRow(r.Context(), `UPDATE users SET role=COALESCE($3,role), active=COALESCE($4,active)
+		WHERE id=$1 AND tenant_id=$2 RETURNING id,name,email,role,active,created_at`, id, p.TenantID, req.Role, req.Active).
+		Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Active, &u.CreatedAt)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	h.Audit(r.Context(), h.DB, p, "update", "user", id, req)
+	httpx.JSON(w, http.StatusOK, u)
+}
+
+func (h *Handler) listAudit(w http.ResponseWriter, r *http.Request) {
+	p := httpx.Principal(r)
+	if !p.Role.CanManage() {
+		httpx.Error(w, http.StatusForbidden, "solo owner o admin")
+		return
+	}
+	limit, offset := httpx.Paging(r)
+	rows, err := h.DB.Query(r.Context(), `
+		SELECT a.id, a.action, a.entity, COALESCE(a.entity_id::text,''), a.data, a.created_at, COALESCE(u.name,'')
+		FROM audit_log a LEFT JOIN users u ON u.id=a.user_id
+		WHERE a.tenant_id=$1 ORDER BY a.id DESC LIMIT $2 OFFSET $3`, p.TenantID, limit, offset)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	type entry struct {
+		ID        int64          `json:"id"`
+		Action    string         `json:"action"`
+		Entity    string         `json:"entity"`
+		EntityID  string         `json:"entity_id"`
+		Data      map[string]any `json:"data"`
+		CreatedAt time.Time      `json:"created_at"`
+		User      string         `json:"user"`
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (entry, error) {
+		var e entry
+		err := row.Scan(&e.ID, &e.Action, &e.Entity, &e.EntityID, &e.Data, &e.CreatedAt, &e.User)
+		return e, err
+	})
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}

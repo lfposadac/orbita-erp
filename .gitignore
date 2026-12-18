@@ -1,0 +1,18 @@
+# secretos
+.env
+.env.*
+!.env.example
+
+# build
+/backend/bin/
+/frontend/dist/
+/frontend/node_modules/
+*.test
+coverage.out
+
+# editores / SO
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.tsbuildinfo
