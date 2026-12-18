@@ -25,7 +25,7 @@ jobs:
     env:
       # URL pública de la API (Render). Se puede cambiar sin tocar el código
       # creando la variable de repositorio API_URL en Settings > Variables.
-      EXPO_PUBLIC_API_URL: ${{ vars.API_URL || 'https://orbita-api.onrender.com' }}
+      EXPO_PUBLIC_API_URL: ${{ vars.API_URL || 'https://orbita-api-we9j.onrender.com' }}
       EXPO_BASE_URL: /orbita-erp
     steps:
       - uses: actions/checkout@v5

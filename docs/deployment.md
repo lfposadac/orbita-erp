@@ -101,5 +101,5 @@ Límites del plan gratuito: la API se apaga tras 15 minutos sin tráfico y tarda
 **App web en GitHub Pages**
 
 1. Settings > Pages > Source: **GitHub Actions**. Requiere repositorio público en el plan gratuito de GitHub.
-2. Cada push a `main` que toque `mobile/` publica la app. La URL de la API se toma de la variable de repositorio `API_URL` (Settings > Secrets and variables > Actions > Variables) o, si no existe, de `https://orbita-api.onrender.com`.
+2. Cada push a `main` que toque `mobile/` publica la app. La URL de la API se toma de la variable de repositorio `API_URL` (Settings > Secrets and variables > Actions > Variables) o, si no existe, de `https://orbita-api-we9j.onrender.com`.
 3. `EXPO_BASE_URL=/orbita-erp` hace que los recursos se sirvan bajo la subruta del repositorio, y el `404.html` (copia de `index.html`) permite abrir enlaces directos como `/orbita-erp/autor`.
