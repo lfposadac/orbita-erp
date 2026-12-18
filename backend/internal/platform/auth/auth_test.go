@@ -10,7 +10,7 @@ import (
 
 func TestTokenRoundTrip(t *testing.T) {
 	tk := NewTokens([]byte(strings.Repeat("s", 32)), time.Hour)
-	raw, err := tk.Issue(Principal{UserID: "u1", TenantID: "t1", Role: RoleSales, Name: "Ana"})
+	raw, _, err := tk.Issue(Principal{UserID: "u1", TenantID: "t1", Role: RoleSales, Name: "Ana", SessionID: "s1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,7 +18,7 @@ func TestTokenRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.UserID != "u1" || p.TenantID != "t1" || p.Role != RoleSales {
+	if p.UserID != "u1" || p.TenantID != "t1" || p.Role != RoleSales || p.SessionID != "s1" {
 		t.Fatalf("principal inesperado: %+v", p)
 	}
 }
@@ -27,15 +27,16 @@ func TestTokenRejections(t *testing.T) {
 	secret := []byte(strings.Repeat("s", 32))
 	tk := NewTokens(secret, time.Hour)
 
-	expired, _ := NewTokens(secret, -time.Minute).Issue(Principal{UserID: "u", TenantID: "t", Role: RoleOwner})
-	otherKey, _ := NewTokens([]byte(strings.Repeat("x", 32)), time.Hour).Issue(Principal{UserID: "u", TenantID: "t", Role: RoleOwner})
+	expired, _, _ := NewTokens(secret, -time.Minute).Issue(Principal{UserID: "u", TenantID: "t", Role: RoleOwner, SessionID: "s"})
+	otherKey, _, _ := NewTokens([]byte(strings.Repeat("x", 32)), time.Hour).Issue(Principal{UserID: "u", TenantID: "t", Role: RoleOwner, SessionID: "s"})
+	noSession, _, _ := tk.Issue(Principal{UserID: "u", TenantID: "t", Role: RoleOwner})
 	none, _ := jwt.NewWithClaims(jwt.SigningMethodNone, jwt.MapClaims{"sub": "u", "tid": "t", "role": "owner", "iss": "orbita",
 		"exp": time.Now().Add(time.Hour).Unix()}).SignedString(jwt.UnsafeAllowNoneSignatureType)
 	badRole, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "u", "tid": "t", "role": "god", "iss": "orbita",
 		"exp": time.Now().Add(time.Hour).Unix()}).SignedString(secret)
 	noExp, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "u", "tid": "t", "role": "owner", "iss": "orbita"}).SignedString(secret)
 
-	for name, raw := range map[string]string{"expirado": expired, "otra clave": otherKey, "alg none": none, "rol inválido": badRole, "sin exp": noExp, "basura": "abc.def.ghi"} {
+	for name, raw := range map[string]string{"expirado": expired, "otra clave": otherKey, "alg none": none, "rol inválido": badRole, "sin exp": noExp, "sin sesión": noSession, "basura": "abc.def.ghi"} {
 		if _, err := tk.Parse(raw); err == nil {
 			t.Errorf("%s: debió rechazarse", name)
 		}

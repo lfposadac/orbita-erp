@@ -51,8 +51,10 @@ func JSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// Error responde {"error": msg}. Si el middleware Language negoció inglés,
+// el mensaje se traduce aquí, en un único punto.
 func Error(w http.ResponseWriter, status int, msg string) {
-	JSON(w, status, map[string]string{"error": msg})
+	JSON(w, status, map[string]string{"error": Translate(w.Header().Get("Content-Language"), msg)})
 }
 
 // Fail traduce errores de dominio y de PostgreSQL a respuestas HTTP sin filtrar detalles internos.

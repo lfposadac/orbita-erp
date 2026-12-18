@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import type { Contact, User } from '../../lib/types'
 import { ErrorBox, Field, Modal, useToast } from '../../components/ui'
+import { t } from '../../i18n'
 
 type Draft = Pick<Contact, 'kind' | 'name' | 'email' | 'phone' | 'tax_id' | 'city' | 'address' | 'source' | 'notes'> & {
   company_id: string
@@ -28,12 +29,12 @@ export function ContactForm(props: { open: boolean; onClose: () => void; contact
 
   const save = useMutation({
     mutationFn: () => {
-      const body = { ...d, tags: d.tags.split(',').map((t) => t.trim()).filter(Boolean), company_id: d.kind === 'person' ? d.company_id : '' }
+      const body = { ...d, tags: d.tags.split(',').map((tag) => tag.trim()).filter(Boolean), company_id: d.kind === 'person' ? d.company_id : '' }
       return c ? api.put<Contact>(`/contacts/${c.id}`, body) : api.post<Contact>('/contacts', body)
     },
     onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ['contacts'] })
-      toast(c ? 'Contacto actualizado' : 'Contacto creado')
+      toast(c ? t('Contacto actualizado') : t('Contacto creado'))
       props.onSaved?.(saved)
       props.onClose()
     },
@@ -51,14 +52,14 @@ export function ContactForm(props: { open: boolean; onClose: () => void; contact
     <Modal
       open={props.open}
       onClose={props.onClose}
-      title={c ? 'Editar contacto' : 'Nuevo contacto'}
+      title={c ? t('Editar contacto') : t('Nuevo contacto')}
       footer={
         <>
           <button className="btn" onClick={props.onClose}>
-            Cancelar
+            {t('Cancelar')}
           </button>
           <button className="btn primary" form="contact-form" disabled={save.isPending}>
-            {c ? 'Guardar cambios' : 'Crear contacto'}
+            {c ? t('Guardar cambios') : t('Crear contacto')}
           </button>
         </>
       }
@@ -67,19 +68,19 @@ export function ContactForm(props: { open: boolean; onClose: () => void; contact
         <div className="full">
           <ErrorBox error={save.error} />
         </div>
-        <Field label="Tipo">
+        <Field label={t('Tipo')}>
           <select className="input" value={d.kind} onChange={set('kind')}>
-            <option value="company">Empresa</option>
-            <option value="person">Persona</option>
+            <option value="company">{t('Empresa')}</option>
+            <option value="person">{t('Persona')}</option>
           </select>
         </Field>
-        <Field label={d.kind === 'company' ? 'Razón social' : 'Nombre completo'}>
+        <Field label={d.kind === 'company' ? t('Razón social') : t('Nombre completo')}>
           <input className="input" required value={d.name} onChange={set('name')} />
         </Field>
         {d.kind === 'person' && (
-          <Field label="Empresa" full>
+          <Field label={t('Empresa')} full>
             <select className="input" value={d.company_id} onChange={set('company_id')}>
-              <option value="">Sin empresa</option>
+              <option value="">{t('Sin empresa')}</option>
               {companies.data?.map((co) => (
                 <option key={co.id} value={co.id}>
                   {co.name}
@@ -88,27 +89,27 @@ export function ContactForm(props: { open: boolean; onClose: () => void; contact
             </select>
           </Field>
         )}
-        <Field label="Correo">
+        <Field label={t('Correo')}>
           <input className="input" type="email" value={d.email} onChange={set('email')} />
         </Field>
-        <Field label="Teléfono">
+        <Field label={t('Teléfono')}>
           <input className="input" value={d.phone} onChange={set('phone')} />
         </Field>
-        <Field label={d.kind === 'company' ? 'NIT' : 'Documento'}>
+        <Field label={d.kind === 'company' ? t('NIT') : t('Documento')}>
           <input className="input" value={d.tax_id} onChange={set('tax_id')} />
         </Field>
-        <Field label="Ciudad">
+        <Field label={t('Ciudad')}>
           <input className="input" value={d.city} onChange={set('city')} />
         </Field>
-        <Field label="Dirección" full>
+        <Field label={t('Dirección')} full>
           <input className="input" value={d.address} onChange={set('address')} />
         </Field>
-        <Field label="Origen" hint="Cómo llegó: web, referido, feria…">
+        <Field label={t('Origen')} hint={t('Cómo llegó: web, referido, feria…')}>
           <input className="input" value={d.source} onChange={set('source')} />
         </Field>
-        <Field label="Responsable">
+        <Field label={t('Responsable')}>
           <select className="input" value={d.owner_id} onChange={set('owner_id')}>
-            <option value="">Yo</option>
+            <option value="">{t('Yo')}</option>
             {users.data
               ?.filter((u) => u.active)
               .map((u) => (
@@ -118,10 +119,10 @@ export function ContactForm(props: { open: boolean; onClose: () => void; contact
               ))}
           </select>
         </Field>
-        <Field label="Etiquetas" hint="Separadas por coma." full>
+        <Field label={t('Etiquetas')} hint={t('Separadas por coma.')} full>
           <input className="input" value={d.tags} onChange={set('tags')} />
         </Field>
-        <Field label="Notas" full>
+        <Field label={t('Notas')} full>
           <textarea className="input" value={d.notes} onChange={set('notes')} />
         </Field>
       </form>

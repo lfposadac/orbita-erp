@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native'
-import { LinearGradient } from 'expo-linear-gradient'
-import { c, gradient, radius, space } from '@/lib/theme'
+import { c, radius, space } from '@/lib/theme'
 import { statusLabel } from '@/lib/format'
 
 export function Screen(props: { children: ReactNode; refreshing?: boolean; onRefresh?: () => void; padded?: boolean }) {
@@ -91,7 +90,6 @@ export function Button(props: { label: string; onPress: () => void; kind?: 'prim
       accessibilityRole="button"
       style={({ pressed }) => [s.btn, kind === 'primary' && s.btnPrimary, (props.disabled || props.busy) && { opacity: 0.5 }, pressed && { opacity: 0.85 }]}
     >
-      {kind === 'primary' && <LinearGradient colors={gradient} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill} />}
       {props.busy ? (
         <ActivityIndicator color={kind === 'primary' ? '#fff' : c.violet} />
       ) : (
@@ -162,7 +160,7 @@ export const s = StyleSheet.create({
   badge: { paddingHorizontal: 8, paddingVertical: 2, borderLeftWidth: 2 },
   badgeText: { fontSize: 12, fontWeight: '700' },
   btn: { paddingVertical: 12, paddingHorizontal: 16, borderRadius: radius.s, borderWidth: 1, borderColor: c.line, backgroundColor: c.surface2, alignItems: 'center', overflow: 'hidden' },
-  btnPrimary: { borderColor: 'transparent' },
+  btnPrimary: { backgroundColor: c.violet, borderColor: c.violet, borderBottomWidth: 3, borderBottomColor: '#6d3fe0' },
   btnText: { fontWeight: '700', fontSize: 15, color: c.ink },
   label: { fontSize: 13, fontWeight: '600', color: c.ink2 },
   input: { borderWidth: 1, borderColor: c.line, borderRadius: radius.s, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, color: c.ink, backgroundColor: c.bg },

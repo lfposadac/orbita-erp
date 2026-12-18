@@ -3,33 +3,35 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../lib/auth'
 import { author } from '../lib/author'
 import { roleLabel } from '../lib/format'
+import { t } from '../i18n'
+import { LangSwitch } from '../i18n/react'
 import { preloadByPath } from '../lib/routes'
 import { CommandPalette } from './CommandPalette'
 import { ErrorBoundary, Modal } from './ui'
 import { IconBox, IconCheck, IconDoc, IconGear, IconHome, IconPipeline, IconSearch, IconSpark, IconUsers, Logo } from './icons'
 
-const sections = [
-  { group: null, items: [{ to: '/', label: 'Inicio', icon: IconHome, end: true }] },
+const sections = () => [
+  { group: null, items: [{ to: '/', label: t('Inicio'), icon: IconHome, end: true }] },
   {
-    group: 'Comercial',
+    group: t('Comercial'),
     items: [
-      { to: '/contactos', label: 'Contactos', icon: IconUsers },
-      { to: '/pipeline', label: 'Pipeline', icon: IconPipeline },
-      { to: '/actividades', label: 'Actividades', icon: IconCheck },
+      { to: '/contactos', label: t('Contactos'), icon: IconUsers },
+      { to: '/pipeline', label: t('Pipeline'), icon: IconPipeline },
+      { to: '/actividades', label: t('Actividades'), icon: IconCheck },
     ],
   },
   {
-    group: 'Operación',
+    group: t('Operación'),
     items: [
-      { to: '/ventas', label: 'Ventas', icon: IconDoc },
-      { to: '/productos', label: 'Productos', icon: IconBox },
+      { to: '/ventas', label: t('Ventas'), icon: IconDoc },
+      { to: '/productos', label: t('Productos'), icon: IconBox },
     ],
   },
   {
-    group: 'Análisis',
+    group: t('Análisis'),
     items: [
-      { to: '/asistente', label: 'Asistente', icon: IconSpark },
-      { to: '/ajustes', label: 'Ajustes', icon: IconGear },
+      { to: '/asistente', label: t('Asistente'), icon: IconSpark },
+      { to: '/ajustes', label: t('Ajustes'), icon: IconGear },
     ],
   },
 ]
@@ -37,7 +39,7 @@ const sections = [
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 
 export function Layout() {
-  const { me, logout, idleWarning, stayActive, expiresAt } = useAuth()
+  const { me, logout, idleWarning, stayActive } = useAuth()
   const location = useLocation()
   const [paletteOpen, setPaletteOpen] = useState(false)
 
@@ -53,12 +55,11 @@ export function Layout() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const expires = expiresAt ? new Date(expiresAt).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' }) : null
 
   return (
     <div className="shell">
       <a href="#contenido" className="skip-link">
-        Saltar al contenido
+        {t('Saltar al contenido')}
       </a>
       <aside className="sidebar">
         <div className="brand">
@@ -70,11 +71,17 @@ export function Layout() {
         </div>
         <button className="search-trigger" onClick={() => setPaletteOpen(true)} aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}>
           <IconSearch width={16} height={16} aria-hidden="true" />
-          Buscar…
+          {t('Buscar…')}
           <kbd aria-hidden="true">{isMac ? '⌘' : 'Ctrl'}&nbsp;K</kbd>
         </button>
-        <nav className="nav" aria-label="Principal">
-          {sections.map((s) => (
+        <div className="mobile-tools">
+          <LangSwitch />
+          <button className="btn small" onClick={() => logout()}>
+            {t('Salir')}
+          </button>
+        </div>
+        <nav className="nav" aria-label={t('Principal')}>
+          {sections().map((s) => (
             <div key={s.group ?? 'root'}>
               {s.group && <div className="nav-group">{s.group}</div>}
               {s.items.map((it) => (
@@ -94,18 +101,17 @@ export function Layout() {
         </nav>
         <div className="sidebar-foot">
           <strong>{me?.name}</strong>
-          <span>{me && roleLabel[me.role]}</span>
-          {expires && (
-            <span className="session-pill" title="La sesión se cierra sola al vencer el token o tras 30 minutos sin actividad">
-              Sesión segura hasta las {expires}
-            </span>
-          )}
+          <span>{me && roleLabel(me.role)}</span>
+          <span className="session-pill" title={t('Token de acceso de 15 minutos que se renueva solo; la sesión se cierra tras 30 minutos sin actividad')}>
+            {t('Sesión segura, renovación automática')}
+          </span>
           <button className="linklike" onClick={() => logout()}>
-            Cerrar sesión
+            {t('Cerrar sesión')}
           </button>
           <Link to="/autor" className="small" style={{ marginTop: 8 }}>
-            Hecho por {author.name}
+            {t('Hecho por {name}', { name: author.name })}
           </Link>
+          <LangSwitch className="foot-lang" />
         </div>
       </aside>
       <main className="main" id="contenido" tabIndex={-1}>
@@ -117,19 +123,19 @@ export function Layout() {
       <Modal
         open={idleWarning}
         onClose={stayActive}
-        title="¿Sigues ahí?"
+        title={t('¿Sigues ahí?')}
         footer={
           <>
             <button className="btn" onClick={() => logout()}>
-              Cerrar sesión
+              {t('Cerrar sesión')}
             </button>
             <button className="btn primary" onClick={stayActive}>
-              Seguir trabajando
+              {t('Seguir trabajando')}
             </button>
           </>
         }
       >
-        <p>Por seguridad cerraremos tu sesión en unos minutos si no hay actividad.</p>
+        <p>{t('Por seguridad cerraremos tu sesión en unos minutos si no hay actividad.')}</p>
       </Modal>
     </div>
   )

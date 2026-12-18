@@ -3,15 +3,17 @@ import { useAuth } from '../../lib/auth'
 import { author } from '../../lib/author'
 import { ExternalLink } from '../../components/ui'
 import { Logo } from '../../components/icons'
+import { t } from '../../i18n'
+import { LangSwitch } from '../../i18n/react'
 
-const highlights = [
-  ['Backend', 'Go con arquitectura de monolito modular, PostgreSQL y migraciones embebidas.'],
-  ['Multiempresa', 'Aislamiento por tenant y pruebas que intentan cruzar datos entre empresas.'],
-  ['Concurrencia', 'Inventario sin sobreventa: bloqueos de fila, probado con pedidos simultáneos.'],
-  ['Seguridad', 'Rate limiting resistente a IP falsificadas, bloqueo por cuenta, CSP, sesión con expiración e inactividad.'],
-  ['IA', 'Asistente agnóstico de proveedor (Ollama, OpenAI, Groq) con herramientas de solo lectura.'],
-  ['Frontend', 'React 19 + TypeScript en web y React Native con Expo en móvil.'],
-  ['Calidad', 'CI con pruebas de integración, gosec, govulncheck, Docker distroless y ADRs.'],
+const highlights = () => [
+  [t('Backend'), t('Go con arquitectura de monolito modular, PostgreSQL y migraciones embebidas.')],
+  [t('Multiempresa'), t('Aislamiento por tenant y pruebas que intentan cruzar datos entre empresas.')],
+  [t('Concurrencia'), t('Inventario sin sobreventa: bloqueos de fila, probado con pedidos simultáneos.')],
+  [t('Seguridad'), t('Rate limiting resistente a IP falsificadas, bloqueo por cuenta, CSP, sesión con expiración e inactividad.')],
+  [t('IA'), t('Asistente agnóstico de proveedor (Ollama, OpenAI, Groq) con herramientas de solo lectura.')],
+  [t('Frontend'), t('React 19 + TypeScript en web y React Native con Expo en móvil.')],
+  [t('Calidad'), t('CI con pruebas de integración, gosec, govulncheck, Docker distroless y ADRs.')],
 ]
 
 /** Página pública del autor: accesible sin sesión, enlazada desde el login y el menú. */
@@ -19,9 +21,12 @@ export default function AuthorPage() {
   const { me } = useAuth()
   return (
     <div className="author">
-      <Link to="/" className="brand" style={{ padding: 0 }}>
-        <Logo /> <span translate="no">Órbita</span>
-      </Link>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <Link to="/" className="brand" style={{ padding: 0 }}>
+          <Logo /> <span translate="no">Órbita</span>
+        </Link>
+        <LangSwitch />
+      </div>
       <section className="author-hero">
         <div className="monogram" aria-hidden="true">
           {author.initials}
@@ -36,12 +41,12 @@ export default function AuthorPage() {
 
       <section className="panel">
         <div className="panel-head">
-          <h2>Contacto</h2>
+          <h2>{t('Contacto')}</h2>
         </div>
         <ul className="panel-list">
           <li>
-            <span className="muted">Correo</span>
-            <a href={`mailto:${author.email}?subject=${encodeURIComponent('Contacto desde Órbita')}`}>{author.email}</a>
+            <span className="muted">{t('Correo')}</span>
+            <a href={`mailto:${author.email}?subject=${encodeURIComponent(t('Contacto desde Órbita'))}`}>{author.email}</a>
           </li>
           <li>
             <span className="muted">LinkedIn</span>
@@ -56,13 +61,13 @@ export default function AuthorPage() {
 
       <section className="panel">
         <div className="panel-head">
-          <h2>Sobre Órbita</h2>
+          <h2>{t('Sobre Órbita')}</h2>
           <ExternalLink href={author.repo} className="small">
-            Código fuente
+            {t('Código fuente')}
           </ExternalLink>
         </div>
         <ul className="panel-list">
-          {highlights.map(([k, v]) => (
+          {highlights().map(([k, v]) => (
             <li key={k} style={{ justifyContent: 'flex-start', alignItems: 'baseline' }}>
               <strong style={{ minWidth: 120 }}>{k}</strong>
               <span className="muted">{v}</span>
@@ -73,10 +78,10 @@ export default function AuthorPage() {
 
       <div className="row">
         <Link to="/" className="btn primary">
-          {me ? 'Volver a la aplicación' : 'Probar la demo'}
+          {me ? t('Volver a la aplicación') : t('Probar la demo')}
         </Link>
         <a className="btn" href={`${import.meta.env.BASE_URL}app/`}>
-          Ver la versión móvil (Expo)
+          {t('Ver la versión móvil (Expo)')}
         </a>
       </div>
     </div>

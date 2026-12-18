@@ -6,29 +6,30 @@ import { useAuth } from '../../lib/auth'
 import { date, money } from '../../lib/format'
 import type { DocKind, SalesDocument } from '../../lib/types'
 import { PageHead } from '../../components/Layout'
-import { Empty, ErrorBox, Segmented, Skeleton, StatusBadge } from '../../components/ui'
+import { Empty, ErrorBox, Pager, Segmented, Skeleton, StatusBadge, usePaged } from '../../components/ui'
 import { IconPlus } from '../../components/icons'
+import { t } from '../../i18n'
 
-const statusOptions: Record<string, { value: string; label: string }[]> = {
+const statusOptions = (): Record<string, { value: string; label: string }[]> => ({
   quote: [
-    { value: '', label: 'Todas' },
-    { value: 'draft', label: 'Borrador' },
-    { value: 'sent', label: 'Enviadas' },
-    { value: 'accepted', label: 'Aceptadas' },
+    { value: '', label: t('Todas') },
+    { value: 'draft', label: t('Borrador') },
+    { value: 'sent', label: t('Enviadas') },
+    { value: 'accepted', label: t('Aceptadas') },
   ],
   order: [
-    { value: '', label: 'Todos' },
-    { value: 'confirmed', label: 'Por facturar' },
-    { value: 'delivered', label: 'Entregados' },
+    { value: '', label: t('Todos') },
+    { value: 'confirmed', label: t('Por facturar') },
+    { value: 'delivered', label: t('Entregados') },
   ],
   invoice: [
-    { value: '', label: 'Todas' },
-    { value: 'issued', label: 'Pendientes' },
-    { value: 'partial', label: 'Pago parcial' },
-    { value: 'overdue', label: 'Vencidas' },
-    { value: 'paid', label: 'Pagadas' },
+    { value: '', label: t('Todas') },
+    { value: 'issued', label: t('Pendientes') },
+    { value: 'partial', label: t('Pago parcial') },
+    { value: 'overdue', label: t('Vencidas') },
+    { value: 'paid', label: t('Pagadas') },
   ],
-}
+})
 
 export default function DocumentsPage() {
   const { can } = useAuth()
@@ -43,54 +44,55 @@ export default function DocumentsPage() {
     queryKey: ['documents', kind, status, search],
     queryFn: () => api.get<SalesDocument[]>('/documents' + qs({ kind, status, q: search, limit: 200 })),
   })
+  const paged = usePaged(data, 10)
   const setFilter = (k: DocKind, s = '') => setParams(s ? { kind: k, status: s } : { kind: k })
-  const setQ = (v: string) => setParams((p) => { if (v) p.set('q', v); else p.delete('q'); return p }, { replace: true })
+  const setQ = (v: string) => setParams((p) => { if (v) p.set('q', v); else p.delete('q'); p.delete('page'); return p }, { replace: true })
 
   return (
     <>
-      <PageHead title="Ventas" subtitle="Cotiza, confirma el pedido y factura sin volver a digitar las líneas.">
+      <PageHead title={t('Ventas')} subtitle={t('Cotiza, confirma el pedido y factura sin volver a digitar las líneas.')}>
         {can.write && (
           <Link className="btn primary" to="/ventas/nueva">
-            <IconPlus width={16} aria-hidden="true" /> Nueva cotización
+            <IconPlus width={16} aria-hidden="true" /> {t('Nueva cotización')}
           </Link>
         )}
       </PageHead>
       <div className="toolbar">
         <Segmented
-          label="Tipo de documento"
+          label={t('Tipo de documento')}
           value={kind}
           onChange={(k) => setFilter(k)}
           options={[
-            { value: 'quote', label: 'Cotizaciones' },
-            { value: 'order', label: 'Pedidos' },
-            { value: 'invoice', label: 'Facturas' },
+            { value: 'quote', label: t('Cotizaciones') },
+            { value: 'order', label: t('Pedidos') },
+            { value: 'invoice', label: t('Facturas') },
           ]}
         />
-        <Segmented label="Estado" value={status} onChange={(s) => setFilter(kind, s)} options={statusOptions[kind] ?? []} />
+        <Segmented label={t('Estado')} value={status} onChange={(s) => setFilter(kind, s)} options={statusOptions()[kind] ?? []} />
         <span className="spacer" />
-        <input className="input search" placeholder="Número o cliente…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar documentos" type="search" autoComplete="off" spellCheck={false} />
+        <input className="input search" placeholder={t('Número o cliente…')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Buscar documentos')} type="search" autoComplete="off" spellCheck={false} />
       </div>
       <ErrorBox error={error} />
       <div className="table-wrap">
         {isLoading ? (
           <Skeleton />
         ) : !data?.length ? (
-          <Empty title="No hay documentos con este filtro" />
+          <Empty title={t('No hay documentos con este filtro')} />
         ) : (
           <table>
             <thead>
               <tr>
-                <th>Número</th>
-                <th>Cliente</th>
-                <th>Fecha</th>
-                {kind === 'invoice' && <th>Vence</th>}
-                <th>Estado</th>
-                <th className="num">Total</th>
-                {kind === 'invoice' && <th className="num">Saldo</th>}
+                <th>{t('Número')}</th>
+                <th>{t('Cliente')}</th>
+                <th>{t('Fecha')}</th>
+                {kind === 'invoice' && <th>{t('Vence')}</th>}
+                <th>{t('Estado')}</th>
+                <th className="num">{t('Total')}</th>
+                {kind === 'invoice' && <th className="num">{t('Saldo')}</th>}
               </tr>
             </thead>
             <tbody>
-              {data.map((d) => (
+              {paged.slice.map((d) => (
                 <tr key={d.id} className="clickable" onClick={() => nav(`/ventas/${d.id}`)}>
                   <td className="cell-main mono">{d.number}</td>
                   <td>
@@ -109,6 +111,7 @@ export default function DocumentsPage() {
             </tbody>
           </table>
         )}
+        <Pager {...paged} />
       </div>
     </>
   )

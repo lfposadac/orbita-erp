@@ -16,19 +16,15 @@ export const IconSearch = (p: P) => (<svg {...base} {...p}><circle cx="11" cy="1
 export const IconLock = (p: P) => (<svg {...base} {...p}><rect x="5" y="11" width="14" height="9" /><path d="M8 11V8a4 4 0 018 0v3" /></svg>)
 export const IconUser = (p: P) => (<svg {...base} {...p}><circle cx="12" cy="8" r="4" /><path d="M4 21c1-4 4-6 8-6s7 2 8 6" /></svg>)
 export const IconPlus = (p: P) => (<svg {...base} {...p}><path d="M12 5v14M5 12h14" /></svg>)
+export const IconBack = (p: P) => (<svg {...base} width={16} height={16} aria-hidden="true" {...p}><path d="M15 5l-7 7 7 7" /></svg>)
 
-export function Logo({ size = 30 }: { size?: number }) {
+/** Logo: un bloque violeta con un satélite rosado en la esquina. Geometría simple, sin degradados. */
+export function Logo({ size = 28 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <defs>
-        <linearGradient id="orbita-logo" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#8b5cf6" />
-          <stop offset="1" stopColor="#ec4899" />
-        </linearGradient>
-      </defs>
-      <rect x="11" y="11" width="10" height="10" fill="url(#orbita-logo)" transform="rotate(45 16 16)" />
-      <ellipse cx="16" cy="16" rx="13" ry="6" fill="none" stroke="#cfc7dd" strokeWidth="1.4" transform="rotate(-28 16 16)" />
-      <rect x="25" y="9" width="3.2" height="3.2" fill="#fff" />
+      <rect x="3" y="7" width="22" height="22" fill="#8b5cf6" />
+      <rect x="10" y="14" width="8" height="8" fill="#0b0910" />
+      <rect x="23" y="3" width="6" height="6" fill="#ec4899" />
     </svg>
   )
 }

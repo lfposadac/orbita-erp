@@ -1,15 +1,16 @@
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import { api, qs } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
-import { date, docKindLabel, money, moneyShort } from '../../lib/format'
+import { date, docKindLabel, money, moneyShort, stageLabel } from '../../lib/format'
 import type { Activity, Contact, Deal, SalesDocument, Stage } from '../../lib/types'
 import { PageHead } from '../../components/Layout'
-import { ErrorBox, StatusBadge, useToast, Skeleton } from '../../components/ui'
+import { BackLink, ErrorBox, Pager, StatusBadge, Tabs, usePaged, useToast, Skeleton } from '../../components/ui'
 import { ContactForm } from './ContactForm'
 import { ActivityForm } from '../activities/ActivityForm'
 import { ActivityList } from '../activities/ActivitiesPage'
+import { t } from '../../i18n'
 
 export default function ContactDetailPage() {
   const { id = '' } = useParams()
@@ -35,7 +36,7 @@ export default function ContactDetailPage() {
     mutationFn: () => api.del(`/contacts/${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['contacts'] })
-      toast('Contacto eliminado')
+      toast(t('Contacto eliminado'))
       nav('/contactos')
     },
     onError: (e) => toast(e.message, 'error'),
@@ -51,25 +52,26 @@ export default function ContactDetailPage() {
 
   return (
     <>
+      <BackLink to="/contactos" label={t('Volver a contactos')} />
       <PageHead
         title={c.name}
-        subtitle={[c.kind === 'company' ? 'Empresa' : 'Persona', c.tax_id && `NIT ${c.tax_id}`, c.city].filter(Boolean).join(', ')}
+        subtitle={[c.kind === 'company' ? t('Empresa') : t('Persona'), c.tax_id && `${t('NIT')} ${c.tax_id}`, c.city].filter(Boolean).join(', ')}
       >
         {can.write && (
           <>
             <button
               className="btn danger"
               onClick={() => {
-                if (confirm(`¿Eliminar a ${c.name}? Sus actividades también se borran.`)) remove.mutate()
+                if (confirm(t('¿Eliminar a {name}? Sus actividades también se borran.', { name: c.name }))) remove.mutate()
               }}
             >
-              Eliminar
+              {t('Eliminar')}
             </button>
             <button className="btn" onClick={() => setEditing(true)}>
-              Editar
+              {t('Editar')}
             </button>
             <Link className="btn primary" to={`/ventas/nueva?contact=${c.id}`}>
-              Nueva cotización
+              {t('Nueva cotización')}
             </Link>
           </>
         )}
@@ -79,25 +81,25 @@ export default function ContactDetailPage() {
         <div className="stack">
           <section className="panel">
             <div className="panel-head">
-              <h2>Datos</h2>
+              <h2>{t('Datos')}</h2>
             </div>
             <div className="panel-body stack" style={{ gap: 10 }}>
               {c.company_name && (
                 <div>
-                  <div className="cell-sub">Empresa</div>
+                  <div className="cell-sub">{t('Empresa')}</div>
                   <Link to={`/contactos/${c.company_id}`}>{c.company_name}</Link>
                 </div>
               )}
-              <Info label="Correo" value={c.email && <a href={`mailto:${c.email}`}>{c.email}</a>} />
-              <Info label="Teléfono" value={c.phone} />
-              <Info label="Dirección" value={c.address} />
-              <Info label="Origen" value={c.source} />
-              <Info label="Responsable" value={c.owner_name} />
+              <Info label={t('Correo')} value={c.email && <a href={`mailto:${c.email}`}>{c.email}</a>} />
+              <Info label={t('Teléfono')} value={c.phone} />
+              <Info label={t('Dirección')} value={c.address} />
+              <Info label={t('Origen')} value={c.source} />
+              <Info label={t('Responsable')} value={c.owner_name} />
               {c.tags.length > 0 && (
                 <div className="row" style={{ gap: 4 }}>
-                  {c.tags.map((t) => (
-                    <span className="tag" key={t}>
-                      {t}
+                  {c.tags.map((tag) => (
+                    <span className="tag" key={tag}>
+                      {tag}
                     </span>
                   ))}
                 </div>
@@ -107,64 +109,114 @@ export default function ContactDetailPage() {
           </section>
           <section className="panel">
             <div className="panel-head">
-              <h2>Cuenta</h2>
+              <h2>{t('Cuenta')}</h2>
             </div>
             <div className="panel-body">
-              <div className="cell-sub">Total facturado</div>
+              <div className="cell-sub">{t('Total facturado')}</div>
               <div style={{ fontSize: '1.4rem', fontWeight: 700 }}>{moneyShort(invoiced)}</div>
               <div className="cell-sub" style={{ marginTop: 10 }}>
-                Saldo por cobrar
+                {t('Saldo por cobrar')}
               </div>
               <div style={{ fontSize: '1.1rem', fontWeight: 600, color: balance > 0 ? 'var(--amber)' : undefined }}>{money(balance)}</div>
             </div>
           </section>
         </div>
 
-        <div className="stack" style={{ gridColumn: 'span 2' }}>
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Actividad</h2>
-              {can.write && (
-                <button className="btn small" onClick={() => setAddingActivity(true)}>
-                  Agregar
-                </button>
-              )}
-            </div>
-            <ActivityList items={activities.data ?? []} compact />
-          </section>
+        <ContactTabs
+          contactId={c.id}
+          canWrite={can.write}
+          activities={activities.data ?? []}
+          deals={deals.data ?? []}
+          docs={docs.data ?? []}
+          stageName={(sid) => stageLabel(stageName.get(sid)?.name ?? '')}
+          onAddActivity={() => setAddingActivity(true)}
+        />
+      </div>
 
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Negocios</h2>
-            </div>
+      {editing && <ContactForm open contact={c} onClose={() => setEditing(false)} />}
+      {addingActivity && <ActivityForm open contactId={c.id} onClose={() => setAddingActivity(false)} />}
+    </>
+  )
+}
+
+type TabId = 'activity' | 'deals' | 'docs'
+
+/**
+ * Actividad, negocios y documentos en un selector de pestañas con paginación,
+ * en lugar de tres paneles apilados: la ficha cabe en una pantalla.
+ */
+function ContactTabs(props: {
+  contactId: string
+  canWrite: boolean
+  activities: Activity[]
+  deals: Deal[]
+  docs: SalesDocument[]
+  stageName: (id: string) => string
+  onAddActivity: () => void
+}) {
+  const [params, setParams] = useSearchParams()
+  const tab = (['activity', 'deals', 'docs'].includes(params.get('tab') ?? '') ? params.get('tab') : 'activity') as TabId
+  const setTab = (v: TabId) => setParams((p) => { p.set('tab', v); p.delete('page'); return p }, { replace: true })
+  const acts = usePaged(props.activities, 6)
+  const deals = usePaged(props.deals, 6)
+  const docs = usePaged(props.docs, 6)
+
+  return (
+    <section className="panel" style={{ gridColumn: 'span 2' }}>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', paddingRight: 12 }}>
+        <Tabs
+          label={t('Historial del contacto')}
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { id: 'activity', label: t('Actividad'), badge: props.activities.length },
+            { id: 'deals', label: t('Negocios'), badge: props.deals.length },
+            { id: 'docs', label: t('Documentos de venta'), badge: props.docs.length },
+          ]}
+        />
+        {props.canWrite && tab === 'activity' && (
+          <button className="btn small" onClick={props.onAddActivity}>
+            {t('Agregar')}
+          </button>
+        )}
+      </div>
+
+      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+        {tab === 'activity' && (
+          <>
+            <ActivityList items={acts.slice} compact />
+            <Pager {...acts} />
+          </>
+        )}
+        {tab === 'deals' && (
+          <>
             <ul className="panel-list">
-              {!deals.data?.length && <li className="muted">Sin negocios registrados.</li>}
-              {deals.data?.map((d) => (
+              {!props.deals.length && <li className="muted">{t('Sin negocios registrados.')}</li>}
+              {deals.slice.map((d) => (
                 <li key={d.id}>
                   <div>
                     <div className="cell-main">{d.title}</div>
-                    <div className="cell-sub">Cierre esperado {date(d.expected_close)}</div>
+                    <div className="cell-sub">{t('Cierre esperado {date}', { date: date(d.expected_close) })}</div>
                   </div>
                   <div className="row">
-                    <span className="badge brand">{stageName.get(d.stage_id)?.name}</span>
+                    <span className="badge brand">{props.stageName(d.stage_id)}</span>
                     <strong>{moneyShort(d.value)}</strong>
                   </div>
                 </li>
               ))}
             </ul>
-          </section>
-
-          <section className="panel">
-            <div className="panel-head">
-              <h2>Documentos de venta</h2>
-            </div>
+            <Pager {...deals} />
+          </>
+        )}
+        {tab === 'docs' && (
+          <>
             <ul className="panel-list">
-              {!docs.data?.length && <li className="muted">Sin cotizaciones, pedidos ni facturas.</li>}
-              {docs.data?.map((d) => (
+              {!props.docs.length && <li className="muted">{t('Sin cotizaciones, pedidos ni facturas.')}</li>}
+              {docs.slice.map((d) => (
                 <li key={d.id}>
                   <div>
                     <Link to={`/ventas/${d.id}`} className="cell-main">
-                      {docKindLabel[d.kind]} {d.number}
+                      {docKindLabel(d.kind)} <span className="mono">{d.number}</span>
                     </Link>
                     <div className="cell-sub">{date(d.issue_date)}</div>
                   </div>
@@ -175,13 +227,11 @@ export default function ContactDetailPage() {
                 </li>
               ))}
             </ul>
-          </section>
-        </div>
+            <Pager {...docs} />
+          </>
+        )}
       </div>
-
-      {editing && <ContactForm open contact={c} onClose={() => setEditing(false)} />}
-      {addingActivity && <ActivityForm open contactId={c.id} onClose={() => setAddingActivity(false)} />}
-    </>
+    </section>
   )
 }
 
