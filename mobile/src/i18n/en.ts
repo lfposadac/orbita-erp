@@ -176,4 +176,5 @@ export const en: Record<string, string> = {
   'Negociación': 'Negotiation',
   'Ganado': 'Won',
   'Perdido': 'Lost',
+  'Órbita, ir al inicio': 'Órbita, go to home',
 }

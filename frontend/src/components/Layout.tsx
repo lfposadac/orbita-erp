@@ -62,13 +62,13 @@ export function Layout() {
         {t('Saltar al contenido')}
       </a>
       <aside className="sidebar">
-        <div className="brand">
+        <Link to="/" className="brand" aria-label={t('Órbita, ir al inicio')} title={t('Ir al inicio')}>
           <Logo />
           <div>
             <span translate="no">Órbita</span>
             <small title={me?.company}>{me?.company}</small>
           </div>
-        </div>
+        </Link>
         <button className="search-trigger" onClick={() => setPaletteOpen(true)} aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}>
           <IconSearch width={16} height={16} aria-hidden="true" />
           {t('Buscar…')}
