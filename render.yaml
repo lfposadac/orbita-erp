@@ -21,6 +21,8 @@ services:
           property: connectionString
       - key: JWT_SECRET
         generateValue: true
+      - key: DATA_ENCRYPTION_KEY
+        generateValue: true
       - key: DEMO_MODE
         value: "true"
       - key: ALLOW_SIGNUP

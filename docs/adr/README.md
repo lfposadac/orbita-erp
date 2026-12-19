@@ -13,5 +13,7 @@ Cada ADR documenta una decisión importante: el contexto, lo que se decidió, la
 | [0007](0007-app-movil-expo.md) | App móvil con React Native y Expo | Aceptada |
 | [0008](0008-access-y-refresh-tokens.md) | Access token corto + refresh token rotativo | Aceptada |
 | [0009](0009-i18n-msgid.md) | Internacionalización con el texto español como clave | Aceptada |
+| [0010](0010-mfa-totp.md) | Verificación en dos pasos con TOTP y secretos cifrados | Aceptada |
+| [0011](0011-privacidad-y-documentos-legales.md) | Privacidad por diseño y documentos legales versionados | Aceptada |
 
 Para una decisión nueva, copia la estructura de cualquier ADR con el siguiente número. Un ADR aceptado no se edita: si la decisión cambia, se escribe otro que lo reemplace.

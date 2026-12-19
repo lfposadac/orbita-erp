@@ -27,6 +27,9 @@ Ambas usan la API Go real en Render. Entra con **demo@orbita.dev** / **demo-orbi
 | **Análisis** | Tablero con ventas por mes, cartera, pipeline ponderado, tasa de cierre, productos más vendidos |
 | **Asistente IA** | Preguntas en lenguaje natural ("¿qué facturas están vencidas?"), respondidas con herramientas de solo lectura sobre los datos de la empresa |
 | **Administración** | Usuarios con roles (dueño, admin, ventas, solo lectura), configuración de moneda e IVA, registro de auditoría |
+| **Seguridad y privacidad** | Verificación en dos pasos (TOTP), política de contraseñas, bitácora inmutable, consentimientos versionados, exportar y eliminar datos, sin cookies ni rastreadores |
+
+> Las facturas de Órbita son documentos comerciales internos: **no es un sistema de facturación electrónica DIAN** (está en el [roadmap](docs/roadmap.md)).
 
 <table>
   <tr>

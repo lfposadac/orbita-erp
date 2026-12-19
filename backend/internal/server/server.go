@@ -23,6 +23,7 @@ import (
 	"orbita/internal/platform/auth"
 	"orbita/internal/platform/config"
 	"orbita/internal/platform/httpx"
+	"orbita/internal/platform/secretbox"
 	"orbita/internal/platform/session"
 )
 
@@ -42,6 +43,7 @@ type Server struct {
 	db       *pgxpool.Pool
 	tokens   *auth.Tokens
 	sessions *session.Manager
+	box      *secretbox.Box
 	log      *slog.Logger
 }
 
@@ -50,7 +52,12 @@ type Server struct {
 // módulos reciben como interfaces.
 func New(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) *Server {
 	sessions := session.NewManager(session.NewPGStore(pool), session.Config{RefreshTTL: cfg.RefreshTTL, MaxLifetime: cfg.SessionMax}, nil)
-	return &Server{cfg: cfg, db: pool, tokens: auth.NewTokens(cfg.JWTSecret, cfg.AccessTTL), sessions: sessions, log: log}
+	box, err := secretbox.New(cfg.DataKey)
+	if err != nil {
+		// config.Validate ya exige la clave: llegar aquí es un error de programación.
+		panic(err)
+	}
+	return &Server{cfg: cfg, db: pool, tokens: auth.NewTokens(cfg.JWTSecret, cfg.AccessTTL), sessions: sessions, box: box, log: log}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -61,7 +68,10 @@ func (s *Server) Handler() http.Handler {
 		model = llm.NewClient(s.cfg.AIBaseURL, s.cfg.AIAPIKey, s.cfg.AIModel, s.cfg.AITimeout)
 	}
 
-	idn := identity.New(base, s.tokens, s.sessions, s.cfg.AllowSignup)
+	idn := identity.New(base, s.tokens, s.sessions, s.box, s.cfg.AllowSignup)
+	if s.cfg.DemoMode {
+		idn.DemoEmail = demoEmail
+	}
 	rep := reports.New(base)
 	modules := []Module{
 		idn,
@@ -130,16 +140,32 @@ func authHandler(tokens *auth.Tokens, sessions SessionChecker, db *pgxpool.Pool,
 			return
 		}
 		var role string
-		var active bool
-		err = db.QueryRow(r.Context(), `SELECT role, active FROM users WHERE id=$1 AND tenant_id=$2`, p.UserID, p.TenantID).
-			Scan(&role, &active)
+		var active, mfaOn, requireAdmins bool
+		err = db.QueryRow(r.Context(), `SELECT u.role, u.active, u.mfa_enabled, t.require_mfa_admins
+			FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.id=$1 AND u.tenant_id=$2`, p.UserID, p.TenantID).
+			Scan(&role, &active, &mfaOn, &requireAdmins)
 		if err != nil || !active {
 			httpx.Error(w, http.StatusUnauthorized, "usuario inactivo")
 			return
 		}
 		p.Role = auth.Role(role)
+		// Política de la empresa: dueños y administradores deben tener MFA. Hasta
+		// activarla solo pueden consultar su perfil y activarla.
+		if identity.MFARequired(p.Role, requireAdmins) && !mfaOn && !mfaSetupAllowed(r) {
+			httpx.ErrorCode(w, http.StatusForbidden, "mfa_setup_required", "tu empresa exige la verificación en dos pasos; actívala en Ajustes > Seguridad")
+			return
+		}
 		next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), p)))
 	})
+}
+
+// mfaSetupAllowed: lo único que puede hacer quien debe activar MFA y aún no lo hizo.
+func mfaSetupAllowed(r *http.Request) bool {
+	switch r.Method + " " + r.URL.Path {
+	case "GET /api/me", "POST /api/me/mfa/setup", "POST /api/me/mfa/enable", "POST /api/me/password":
+		return true
+	}
+	return false
 }
 
 // invalidateOnWrite descarta el tablero en caché de la empresa después de
@@ -170,3 +196,7 @@ func writeGuard(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// demoEmail es la cuenta de la demo pública (ver internal/demo); se repite aquí
+// para no importar el paquete demo, que a su vez usa el servidor.
+const demoEmail = "demo@orbita.dev"

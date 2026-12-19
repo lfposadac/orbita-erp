@@ -8,6 +8,8 @@ import { LangSwitch } from '../i18n/react'
 import { preloadByPath } from '../lib/routes'
 import { CommandPalette } from './CommandPalette'
 import { ErrorBoundary, Modal } from './ui'
+import { Gates } from './Gates'
+import { LegalLinks } from './LegalLinks'
 import { IconBox, IconCheck, IconDoc, IconGear, IconHome, IconPipeline, IconSearch, IconSpark, IconUsers, Logo } from './icons'
 
 const sections = () => [
@@ -62,11 +64,13 @@ export function Layout() {
         {t('Saltar al contenido')}
       </a>
       <aside className="sidebar">
-        <Link to="/" className="brand" aria-label={t('Órbita, ir al inicio')} title={t('Ir al inicio')}>
+        {/* El nombre accesible empieza por el texto visible (WCAG 2.5.3) */}
+        <Link to="/" className="brand" title={t('Ir al inicio')}>
           <Logo />
           <div>
             <span translate="no">Órbita</span>
             <small title={me?.company}>{me?.company}</small>
+            <span className="sr-only">{t(', ir al inicio')}</span>
           </div>
         </Link>
         <button className="search-trigger" onClick={() => setPaletteOpen(true)} aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}>
@@ -103,7 +107,7 @@ export function Layout() {
           <strong>{me?.name}</strong>
           <span>{me && roleLabel(me.role)}</span>
           <span className="session-pill" title={t('Token de acceso de 15 minutos que se renueva solo; la sesión se cierra tras 30 minutos sin actividad')}>
-            {t('Sesión segura, renovación automática')}
+            {t('Sesión con renovación automática')}
           </span>
           <button className="linklike" onClick={() => logout()}>
             {t('Cerrar sesión')}
@@ -112,11 +116,14 @@ export function Layout() {
             {t('Hecho por {name}', { name: author.name })}
           </Link>
           <LangSwitch className="foot-lang" />
+          <LegalLinks className="small" />
         </div>
       </aside>
       <main className="main" id="contenido" tabIndex={-1}>
         <ErrorBoundary resetKey={location.pathname}>
-          <Outlet />
+          <Gates>
+            <Outlet />
+          </Gates>
         </ErrorBoundary>
       </main>
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />

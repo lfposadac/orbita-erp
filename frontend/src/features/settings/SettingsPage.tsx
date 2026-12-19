@@ -8,15 +8,28 @@ import { PageHead } from '../../components/Layout'
 import { ErrorBox, Field, Modal, Pager, Tabs, usePaged, useToast } from '../../components/ui'
 import { useSearchParams } from 'react-router'
 import { t } from '../../i18n'
+import { SecurityPanel } from './SecurityPanel'
+import { PrivacyPanel } from './PrivacyPanel'
 
 const actionLabel = (): Record<string, string> => ({
   create: t('creó'), update: t('editó'), delete: t('eliminó'), move: t('movió'), convert: t('convirtió'), cancel: t('anuló'),
   payment: t('registró pago en'), status: t('cambió estado de'), adjust: t('ajustó stock de'),
 })
+// Eventos de seguridad (entity = 'security'): frase completa por acción.
+const securityLabel = (): Record<string, string> => ({
+  signup: t('creó la cuenta'), login_success: t('inició sesión'), login_failed: t('falló un inicio de sesión'),
+  mfa_failed: t('falló un código de verificación'), mfa_locked: t('quedó bloqueado por códigos incorrectos'),
+  mfa_enabled: t('activó la verificación en dos pasos'), mfa_disabled: t('desactivó la verificación en dos pasos'),
+  mfa_recovery_used: t('usó un código de recuperación'), password_changed: t('cambió su contraseña'),
+  sessions_revoked: t('cerró sus otras sesiones'), refresh_reuse_detected: t('reutilizó una sesión revocada (posible robo); se cerró'),
+  reauth_failed: t('falló al confirmar su contraseña'), consent_accepted: t('aceptó los documentos legales'),
+  personal_data_exported: t('descargó sus datos personales'), tenant_exported: t('descargó los datos de la empresa'),
+})
 const entityLabel = (): Record<string, string> => ({
   contact: t('contacto'), deal: t('negocio'), product: t('producto'), quote: t('cotización'), order: t('pedido'), invoice: t('factura'), user: t('usuario'), settings: t('configuración'),
 })
-type SettingsTab = 'company' | 'team' | 'audit'
+type SettingsTab = 'company' | 'team' | 'security' | 'privacy' | 'audit'
+const TABS: SettingsTab[] = ['company', 'team', 'security', 'privacy']
 
 export default function SettingsPage() {
   const { me, can, refresh } = useAuth()
@@ -25,6 +38,8 @@ export default function SettingsPage() {
   const [company, setCompany] = useState(me?.company ?? '')
   const [currency, setCurrency] = useState(me?.currency ?? 'COP')
   const [taxRate, setTaxRate] = useState(me?.tax_rate ?? 19)
+  const [requireMfa, setRequireMfa] = useState(me?.require_mfa_admins ?? false)
+  const [removing, setRemoving] = useState<User | null>(null)
   const [inviting, setInviting] = useState(false)
 
   const users = useQuery({ queryKey: ['users'], queryFn: () => api.get<User[]>('/users') })
@@ -32,11 +47,11 @@ export default function SettingsPage() {
   const auditPage = usePaged(audit.data, 10)
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab')
-  const tab: SettingsTab = tabParam === 'team' || (tabParam === 'audit' && can.manage) ? tabParam : 'company'
+  const tab: SettingsTab = TABS.includes(tabParam as SettingsTab) || (tabParam === 'audit' && can.manage) ? (tabParam as SettingsTab) : 'company'
   const setTab = (v: SettingsTab) => setParams({ tab: v }, { replace: true })
 
   const saveSettings = useMutation({
-    mutationFn: () => api.put('/settings', { company, currency, tax_rate: taxRate }),
+    mutationFn: () => api.put('/settings', { company, currency, tax_rate: taxRate, require_mfa_admins: requireMfa }),
     onSuccess: async () => {
       await refresh()
       toast(t('Configuración guardada'))
@@ -58,7 +73,7 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHead title={t('Ajustes')} subtitle={t('Empresa, equipo y registro de auditoría.')} />
+      <PageHead title={t('Ajustes')} subtitle={t('Empresa, equipo, seguridad, privacidad y auditoría.')} />
       <Tabs
         label={t('Secciones de ajustes')}
         value={tab}
@@ -66,6 +81,8 @@ export default function SettingsPage() {
         tabs={[
           { id: 'company', label: t('Empresa') },
           { id: 'team', label: t('Equipo'), badge: users.data?.length },
+          { id: 'security', label: t('Seguridad') },
+          { id: 'privacy', label: t('Privacidad') },
           ...(can.manage ? [{ id: 'audit' as const, label: t('Auditoría') }] : []),
         ]}
       />
@@ -84,6 +101,13 @@ export default function SettingsPage() {
             <Field label={t('IVA por defecto %')}>
               <input className="input" type="number" min={0} max={100} step="any" value={taxRate} onChange={(e) => setTaxRate(Number(e.target.value))} disabled={!can.manage} />
             </Field>
+            <div className="full">
+              <label className="check">
+                <input type="checkbox" checked={requireMfa} onChange={(e) => setRequireMfa(e.target.checked)} disabled={!can.manage} />
+                <span>{t('Exigir verificación en dos pasos a dueños y administradores')}</span>
+              </label>
+              <small className="muted">{t('Quien no la tenga activa no podrá usar Órbita hasta configurarla.')}</small>
+            </div>
             {can.manage && (
               <div className="full">
                 <button className="btn primary" disabled={saveSettings.isPending}>{t('Guardar')}</button>
@@ -126,9 +150,16 @@ export default function SettingsPage() {
                     <td>{u.active ? <span className="badge green">{t('Activo')}</span> : <span className="badge">{t('Inactivo')}</span>}</td>
                     <td className="right">
                       {!locked && (
-                        <button className="btn small" onClick={() => updateUser.mutate({ id: u.id, active: !u.active })}>
-                          {u.active ? t('Desactivar') : t('Reactivar')}
-                        </button>
+                        <div className="row" style={{ justifyContent: 'flex-end' }}>
+                          <button className="btn small" onClick={() => updateUser.mutate({ id: u.id, active: !u.active })}>
+                            {u.active ? t('Desactivar') : t('Reactivar')}
+                          </button>
+                          {(u.role !== 'admin' || me?.role === 'owner') && (
+                            <button className="btn small danger" onClick={() => setRemoving(u)} aria-label={t('Eliminar a {name}', { name: u.name })}>
+                              {t('Eliminar')}
+                            </button>
+                          )}
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -139,6 +170,9 @@ export default function SettingsPage() {
         </section>
         )}
 
+        {tab === 'security' && <SecurityPanel />}
+        {tab === 'privacy' && <PrivacyPanel />}
+
         {tab === 'audit' && can.manage && (
           <section className="panel">
             <div className="panel-head">
@@ -147,13 +181,24 @@ export default function SettingsPage() {
             </div>
             <ul className="panel-list">
               {auditPage.slice.map((a) => {
-                const label = (a.data.number ?? a.data.name ?? a.data.sku ?? a.data.title ?? a.data.email ?? '') as string
+                const label = (a.data.number ?? a.data.name ?? a.data.sku ?? a.data.title ?? '') as string
+                const who = a.user || (a.entity === 'security' ? t('Alguien') : t('Usuario eliminado'))
                 return (
                   <li key={a.id}>
                     <span>
-                      <strong>{a.user || t('Sistema')}</strong> {actionLabel()[a.action] ?? a.action} {entityLabel()[a.entity] ?? a.entity} {label && <strong>{label}</strong>}
+                      <strong>{who}</strong>{' '}
+                      {a.entity === 'security' ? (
+                        <span className={/failed|reuse|locked/.test(a.action) ? 'text-warn' : undefined}>{securityLabel()[a.action] ?? a.action}</span>
+                      ) : (
+                        <>
+                          {actionLabel()[a.action] ?? a.action} {entityLabel()[a.entity] ?? a.entity} {label && <strong>{label}</strong>}
+                        </>
+                      )}
                     </span>
-                    <span className="small muted nowrap">{dateTime(a.created_at)}</span>
+                    <span className="small muted nowrap">
+                      {dateTime(a.created_at)}
+                      {a.ip && <> · <span className="mono" translate="no">{a.ip}</span></>}
+                    </span>
                   </li>
                 )
               })}
@@ -163,6 +208,7 @@ export default function SettingsPage() {
         )}
       </div>
       {inviting && <InviteForm onClose={() => setInviting(false)} />}
+      {removing && <RemoveUser user={removing} onClose={() => setRemoving(null)} />}
     </>
   )
 }
@@ -206,6 +252,39 @@ function InviteForm({ onClose }: { onClose: () => void }) {
           </select>
         </Field>
       </form>
+    </Modal>
+  )
+}
+
+function RemoveUser({ user, onClose }: { user: User; onClose: () => void }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const del = useMutation({
+    mutationFn: () => api.del(`/users/${user.id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['users'] })
+      qc.invalidateQueries({ queryKey: ['audit'] })
+      toast(t('Usuario eliminado'))
+      onClose()
+    },
+  })
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={t('Eliminar a {name}', { name: user.name })}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>{t('Cancelar')}</button>
+          <button className="btn danger" onClick={() => del.mutate()} disabled={del.isPending}>{t('Eliminar definitivamente')}</button>
+        </>
+      }
+    >
+      <div className="stack">
+        <ErrorBox error={del.error} />
+        <p>{t('Se borran su usuario, sus sesiones y sus datos personales. Los registros que creó se conservan sin responsable y la bitácora guarda los eventos sin identificarlo.')}</p>
+        <p className="muted">{t('Si solo quieres quitarle el acceso por un tiempo, usa «Desactivar».')}</p>
+      </div>
     </Modal>
   )
 }

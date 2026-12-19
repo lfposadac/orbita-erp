@@ -5,6 +5,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 ## [Sin publicar]
 
 ### Agregado
+- **Endurecimiento SOC 2 / ISO 27001 / ISO 27002** ([compliance/](docs/compliance/README.md)): declaración de aplicabilidad de los 93 controles, mapeo SOC 2, registro de riesgos, plantillas de políticas y lista de endurecimiento del despliegue.
+- **Verificación en dos pasos (TOTP)** con códigos de recuperación, política de la empresa para exigirla a dueños y administradores y secretos cifrados con AES-256-GCM (`DATA_ENCRYPTION_KEY`) ([ADR 0010](docs/adr/0010-mfa-totp.md)).
+- Política de contraseñas NIST SP 800-63B, cambio de contraseña y «cerrar las demás sesiones».
+- Bitácora inmutable (trigger) con IP y navegador, eventos de seguridad y retención automática (`AUDIT_RETENTION_DAYS`). Migraciones `004` y `005`.
+- `APP_ENV=production` valida la configuración al arrancar; cabeceras `Permissions-Policy`, COOP, CORP y HSTS; compose con contenedores de solo lectura, sin capacidades y con límites; PostgreSQL con SCRAM-SHA-256.
+- CI: CodeQL, gitleaks, revisión de dependencias, Dependabot, SBOM CycloneDX y `npm audit` de la app.
+- Respaldo cifrado y prueba de restauración (`scripts/backup/`).
+- **Privacidad y legal** ([ADR 0011](docs/adr/0011-privacidad-y-documentos-legales.md)): política de tratamiento de datos (Ley 1581), términos, reembolsos y cookies en español e inglés; consentimiento expreso versionado con prueba; exportar mis datos y los de la empresa; eliminar usuario y empresa; aviso de almacenamiento sin cookies; [inventario de datos](docs/compliance/data-inventory.md).
+- **Accesibilidad**: contraste AA en botones, campos y enlace de salto; alternativa al arrastre en el pipeline; casillas accesibles en la app ([accessibility.md](docs/compliance/accessibility.md)).
 - **Sesiones con access token + refresh token** ([ADR 0008](docs/adr/0008-access-y-refresh-tokens.md)): JWT de 15 min con `sid`, refresh token opaco con hash SHA-256, rotación en cada uso, revocación de la familia al detectar reutilización, logout que revoca en el servidor, `POST /auth/refresh` y `POST /auth/logout`. Migración `002_refresh_tokens.sql`.
 - **Español e inglés** en web, app y API ([ADR 0009](docs/adr/0009-i18n-msgid.md)): idioma del navegador o del teléfono por defecto, selector ES/EN, errores de la API según `Accept-Language`, asistente que responde en el idioma de la interfaz, verificación automática de traducciones en lint y en pruebas.
 - Paginación en todas las listas largas, pestañas en el tablero, la ficha de contacto y Ajustes, columnas del pipeline plegables, botones «Volver» en las pantallas de detalle (web y app).
@@ -23,6 +32,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 - CI: job de la app móvil (lint, typecheck, export web) y acciones de GitHub actualizadas.
 
 ### Corregido
+- La bitácora guardaba nombres de contactos y correos de usuarios: como es inmutable, esos datos personales no se podían suprimir. Ahora guarda solo identificadores.
+- Afirmaciones sin respaldo en la interfaz («Sesión segura», proveedores de IA «probados») reemplazadas por descripciones verificables.
 - nginx enviaba sin cabeceras de seguridad las páginas del SPA (un `add_header` por location anulaba los heredados).
 - nginx respondía 502 al recrear el contenedor de la API (resolvía su IP solo al arrancar).
 - `docker compose run --rm api /seed` iniciaba la API en vez del seed.

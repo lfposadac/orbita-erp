@@ -101,6 +101,7 @@ func (t *Tokens) Issue(p Principal) (string, time.Time, error) {
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   p.UserID,
 			Issuer:    "orbita",
+			Audience:  jwt.ClaimStrings{audienceAPI},
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(exp),
 		},
@@ -109,11 +110,46 @@ func (t *Tokens) Issue(p Principal) (string, time.Time, error) {
 	return raw, exp, err
 }
 
+// Audiencias: un token emitido para un propósito no sirve para otro. Sin
+// esto, el token del segundo paso de MFA (que prueba solo la contraseña)
+// podría usarse como access token.
+const (
+	audienceAPI = "orbita-api"
+	audienceMFA = "orbita-mfa"
+	mfaTTL      = 5 * time.Minute
+)
+
+// IssueMFAChallenge firma el token intermedio que devuelve el login cuando la
+// cuenta tiene verificación en dos pasos: prueba que la contraseña fue
+// correcta y dura 5 minutos. Solo lo acepta ParseMFAChallenge.
+func (t *Tokens) IssueMFAChallenge(userID, tenantID string) (string, error) {
+	now := time.Now()
+	c := claims{TenantID: tenantID, RegisteredClaims: jwt.RegisteredClaims{
+		Subject:   userID,
+		Issuer:    "orbita",
+		Audience:  jwt.ClaimStrings{audienceMFA},
+		IssuedAt:  jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(now.Add(mfaTTL)),
+	}}
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(t.secret)
+}
+
+// ParseMFAChallenge valida el token intermedio de MFA y devuelve usuario y empresa.
+func (t *Tokens) ParseMFAChallenge(raw string) (userID, tenantID string, err error) {
+	var c claims
+	_, err = jwt.ParseWithClaims(raw, &c, func(*jwt.Token) (any, error) { return t.secret, nil },
+		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("orbita"), jwt.WithAudience(audienceMFA), jwt.WithExpirationRequired())
+	if err != nil || c.Subject == "" || c.TenantID == "" {
+		return "", "", errors.New("token de verificación inválido")
+	}
+	return c.Subject, c.TenantID, nil
+}
+
 func (t *Tokens) Parse(raw string) (Principal, error) {
 	var c claims
 	_, err := jwt.ParseWithClaims(raw, &c, func(tok *jwt.Token) (any, error) {
 		return t.secret, nil
-	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("orbita"), jwt.WithExpirationRequired())
+	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("orbita"), jwt.WithAudience(audienceAPI), jwt.WithExpirationRequired())
 	if err != nil {
 		return Principal{}, err
 	}

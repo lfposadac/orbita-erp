@@ -5,12 +5,14 @@ import { HomeButton } from '@/components/HomeButton'
 import { c } from '@/lib/theme'
 import { Loading } from '@/components/ui'
 import { IconDoc, IconHome, IconMore, IconPipeline, IconUsers } from '@/components/icons'
+import { Gate } from '@/components/Gates'
 
 export default function TabsLayout() {
   const { me, ready } = useAuth()
   if (!ready) return <Loading />
   if (!me) return <Redirect href="/login" />
   return (
+    <Gate>
     <Tabs
       screenOptions={{
         headerStyle: { backgroundColor: c.brandStrong },
@@ -30,5 +32,6 @@ export default function TabsLayout() {
       <Tabs.Screen name="ventas" options={{ title: t('Ventas'), tabBarIcon: ({ color }) => <IconDoc color={String(color)} /> }} />
       <Tabs.Screen name="mas" options={{ title: t('Más'), tabBarIcon: ({ color }) => <IconMore color={String(color)} /> }} />
     </Tabs>
+    </Gate>
   )
 }

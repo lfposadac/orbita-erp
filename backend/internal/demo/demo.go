@@ -15,13 +15,22 @@ import (
 	"net/http/httptest"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Reset borra la empresa demo (si existe) y la vuelve a crear usando handler,
 // que debe ser el router completo de la API.
 func Reset(ctx context.Context, pool *pgxpool.Pool, handler http.Handler) (err error) {
-	if _, err := pool.Exec(ctx, `DELETE FROM tenants WHERE id IN (SELECT tenant_id FROM users WHERE lower(email)=$1)`, Email); err != nil {
+	// La bitácora es de solo inserción; borrar la empresa demo (y en cascada su
+	// auditoría) es una purga explícita y controlada.
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SET LOCAL orbita.audit_purge = 'on'`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM tenants WHERE id IN (SELECT tenant_id FROM users WHERE lower(email)=$1)`, Email)
+		return err
+	}); err != nil {
 		return err
 	}
 	defer func() {
@@ -95,7 +104,7 @@ func seed(ctx context.Context, c *client, pool *pgxpool.Pool) {
 	today := time.Now()
 
 	auth := c.must("POST", "/api/auth/signup", obj{
-		"company": "Andina Tech Supply", "name": "Valentina Ríos", "email": Email, "password": Password,
+		"company": "Andina Tech Supply", "name": "Valentina Ríos", "email": Email, "password": Password, "accept_terms": true, "accept_privacy": true,
 	})
 	c.token = auth["access_token"].(string)
 

@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -96,10 +97,52 @@ func (b Base) Audit(ctx context.Context, q Querier, p auth.Principal, action, en
 	if ValidUUID(id) {
 		eid = id
 	}
-	if _, err := q.Exec(ctx, `INSERT INTO audit_log(tenant_id,user_id,action,entity,entity_id,data) VALUES ($1,$2,$3,$4,$5,$6)`,
-		p.TenantID, p.UserID, action, entity, eid, raw); err != nil {
+	ip, ua := origin(ctx)
+	ctx, cancel := persistCtx(ctx)
+	defer cancel()
+	if _, err := q.Exec(ctx, `INSERT INTO audit_log(tenant_id,user_id,action,entity,entity_id,data,ip,user_agent) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		p.TenantID, p.UserID, action, entity, eid, raw, ip, ua); err != nil {
 		b.Log.Warn("audit insert failed", "err", err)
 	}
+}
+
+// SecurityEvent registra un evento de seguridad (inicio de sesión, MFA,
+// contraseña, sesiones) en la bitácora de la empresa, con IP y user agent, y
+// en el log estructurado con category=security para el SIEM. Nunca registra
+// contraseñas, códigos ni tokens. userID puede ir vacío.
+// ISO 27002 8.15 (registro) y 8.16 (monitoreo); SOC 2 CC7.2.
+func (b Base) SecurityEvent(ctx context.Context, tenantID, userID, action string, data map[string]any) {
+	ip, ua := origin(ctx)
+	level := slog.LevelInfo
+	if strings.HasSuffix(action, "_failed") || strings.Contains(action, "reuse") || strings.Contains(action, "locked") {
+		level = slog.LevelWarn
+	}
+	b.Log.Log(ctx, level, "evento de seguridad", "category", "security", "action", action, "tenant", tenantID, "user", userID, "ip", ip)
+	if tenantID == "" {
+		return
+	}
+	if data == nil {
+		data = map[string]any{}
+	}
+	raw, _ := json.Marshal(data)
+	var uid any
+	if ValidUUID(userID) {
+		uid = userID
+	}
+	// El evento se guarda aunque el cliente corte la conexión: si no, bastaría
+	// con cerrar el socket justo después de un intento fallido para no dejar rastro.
+	ctx, cancel := persistCtx(ctx)
+	defer cancel()
+	if _, err := b.DB.Exec(ctx, `INSERT INTO audit_log(tenant_id,user_id,action,entity,data,ip,user_agent) VALUES ($1,$2,$3,'security',$4,$5,$6)`,
+		tenantID, uid, action, raw, ip, ua); err != nil {
+		b.Log.Warn("security event insert failed", "err", err)
+	}
+}
+
+// ErrorCode responde {"error": msg, "code": code}: el código es estable y
+// en inglés para que los clientes reaccionen sin depender del texto.
+func ErrorCode(w http.ResponseWriter, status int, code, msg string) {
+	JSON(w, status, map[string]string{"error": Translate(w.Header().Get("Content-Language"), msg), "code": code})
 }
 
 // TenantTax devuelve el IVA por defecto de la empresa.
@@ -211,4 +254,10 @@ func CollectRows[T any](rows pgx.Rows, scan func(pgx.Row) (T, error)) ([]T, erro
 		out = []T{}
 	}
 	return out, err
+}
+
+// persistCtx desliga la escritura de la bitácora de la cancelación de la
+// petición (conserva sus valores) y le pone un tope propio.
+func persistCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 }

@@ -10,11 +10,22 @@ export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:808
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  code?: string
+  constructor(status: number, message: string, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
+
+/** Respuesta del login cuando la cuenta tiene verificación en dos pasos. */
+export interface MfaChallenge {
+  mfa_required: true
+  mfa_token: string
+}
+
+/** Sitio web de Órbita: documentos legales y ajustes avanzados. */
+export const WEB_URL = (process.env.EXPO_PUBLIC_WEB_URL ?? 'https://lfposadac.github.io/orbita-erp').replace(/\/$/, '')
 
 export interface AuthResponse {
   access_token: string
@@ -97,7 +108,10 @@ async function raw<T>(method: string, path: string, body: unknown, token: string
   }
   if (res.status === 204) return undefined as T
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? t('Error {status}', { status: res.status }))
+  if (!res.ok) {
+    const e = data as { error?: string; code?: string }
+    throw new ApiError(res.status, e.error ?? t('Error {status}', { status: res.status }), e.code)
+  }
   return data as T
 }
 
@@ -119,7 +133,8 @@ export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
-  login: (email: string, password: string) => raw<AuthResponse>('POST', '/auth/login', { email, password }, null),
+  login: (email: string, password: string) => raw<AuthResponse | MfaChallenge>('POST', '/auth/login', { email, password }, null),
+  mfa: (body: { mfa_token: string; code?: string; recovery_code?: string }) => raw<AuthResponse>('POST', '/auth/mfa', body, null),
   /** El plan gratis de Render tarda ~1 min en despertar: este ping espera hasta 2 min. */
   wake: () => raw<{ status: string }>('GET', '/health', undefined, null, 120_000),
 }

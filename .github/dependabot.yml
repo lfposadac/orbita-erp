@@ -1,0 +1,23 @@
+# Actualizaciones de dependencias (ISO/IEC 27002:2022 8.8 y 8.19; SOC 2 CC7.1).
+# Agrupadas por semana para que cada PR sea revisable; las de seguridad llegan aparte.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /backend
+    schedule: { interval: weekly, day: monday }
+    groups: { go: { patterns: ["*"] } }
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly, day: monday }
+    groups: { web: { patterns: ["*"], update-types: [minor, patch] } }
+  - package-ecosystem: npm
+    directory: /mobile
+    schedule: { interval: weekly, day: monday }
+    # Expo fija versiones compatibles por SDK: se actualiza con `npx expo install --fix`.
+    groups: { mobile: { patterns: ["*"], update-types: [patch] } }
+  - package-ecosystem: docker
+    directories: [/backend, /frontend]
+    schedule: { interval: weekly, day: monday }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }

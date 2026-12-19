@@ -1,7 +1,7 @@
 import { t } from '../i18n'
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { api, endSession, onSessionLost, refreshSession, type AuthResponse } from './api'
+import { api, endSession, onSessionLost, refreshSession, type AuthResponse, type MfaChallenge } from './api'
 import { tokens } from './tokens'
 import type { Me } from './types'
 
@@ -23,13 +23,25 @@ interface AuthState {
   me: Me | null
   loading: boolean
   idleWarning: boolean
-  login: (email: string, password: string) => Promise<void>
-  signup: (data: { company: string; name: string; email: string; password: string }) => Promise<void>
+  /** Devuelve el desafío si la cuenta pide verificación en dos pasos. */
+  login: (email: string, password: string) => Promise<MfaChallenge | null>
+  /** Completa el login con el código del autenticador o uno de recuperación. */
+  verifyMfa: (body: { mfa_token: string; code?: string; recovery_code?: string }) => Promise<void>
+  signup: (data: SignupData) => Promise<void>
   logout: (reason?: string) => void
   refresh: () => Promise<void>
   stayActive: () => void
   logoutReason: string | null
   can: { write: boolean; manage: boolean }
+}
+
+export interface SignupData {
+  company: string
+  name: string
+  email: string
+  password: string
+  accept_terms: boolean
+  accept_privacy: boolean
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -116,14 +128,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string) => {
-      start(await api.auth('/auth/login', { email, password }))
+      const r = await api.auth('/auth/login', { email, password })
+      if ('mfa_required' in r) return r
+      start(r)
+      return null
+    },
+    [start],
+  )
+
+  const verifyMfa = useCallback(
+    async (body: { mfa_token: string; code?: string; recovery_code?: string }) => {
+      start(await api.mfa(body))
     },
     [start],
   )
 
   const signup = useCallback(
-    async (data: { company: string; name: string; email: string; password: string }) => {
-      start(await api.auth('/auth/signup', data))
+    async (data: SignupData) => {
+      const r = await api.auth('/auth/signup', data)
+      if (!('mfa_required' in r)) start(r)
     },
     [start],
   )
@@ -139,6 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       idleWarning,
       login,
+      verifyMfa,
       signup,
       logout,
       refresh,
@@ -149,7 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         manage: !!me && (me.role === 'owner' || me.role === 'admin'),
       },
     }),
-    [me, loading, idleWarning, login, signup, logout, refresh, stayActive, logoutReason],
+    [me, loading, idleWarning, login, verifyMfa, signup, logout, refresh, stayActive, logoutReason],
   )
   return <AuthContext value={value}>{children}</AuthContext>
 }

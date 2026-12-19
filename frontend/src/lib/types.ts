@@ -11,6 +11,12 @@ export interface Me {
   company: string
   currency: string
   tax_rate: number
+  mfa_enabled: boolean
+  require_mfa_admins: boolean
+  /** La política de la empresa le exige MFA y aún no la activa. */
+  mfa_setup_required: boolean
+  /** Documentos legales cuya versión vigente falta aceptar. */
+  pending_consents: ('terms' | 'privacy')[]
 }
 
 export interface User {
@@ -207,4 +213,5 @@ export interface AuditEntry {
   data: Record<string, unknown>
   created_at: string
   user: string
+  ip?: string | null
 }

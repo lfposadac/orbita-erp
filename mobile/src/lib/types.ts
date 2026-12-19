@@ -11,6 +11,10 @@ export interface Me {
   company: string
   currency: string
   tax_rate: number
+  mfa_enabled: boolean
+  require_mfa_admins: boolean
+  mfa_setup_required: boolean
+  pending_consents: ('terms' | 'privacy')[]
 }
 
 export interface User {

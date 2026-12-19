@@ -12,6 +12,10 @@ export const c = {
   ink2: '#cfc7dd',
   muted: '#9d93b2',
   violet: '#8b5cf6',
+  // Fondo de acciones con texto blanco: 5,7:1 (WCAG AA). El violeta claro queda para trazos y gráficos.
+  action: '#7c3aed',
+  // Borde de campos: ≥3:1 sobre las superficies (WCAG 1.4.11).
+  controlLine: '#76688c',
   violetSoft: 'rgba(139,92,246,0.16)',
   violetText: '#c4b5fd',
   pink: '#ec4899',
