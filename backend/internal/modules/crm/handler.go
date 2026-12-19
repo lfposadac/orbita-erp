@@ -145,7 +145,7 @@ func (h *Handler) createContact(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, err)
 		return
 	}
-	h.Audit(r.Context(), h.DB, p, "create", "contact", id, map[string]string{"name": req.Name})
+	h.Audit(r.Context(), h.DB, p, "create", "contact", id, nil) // sin nombre: la bitácora es inmutable y no debe retener datos personales
 	c, err := scanContact(h.DB.QueryRow(r.Context(), `SELECT `+contactCols+contactFrom+` WHERE c.id=$1`, id))
 	if err != nil {
 		h.Fail(w, r, err)
@@ -186,7 +186,7 @@ func (h *Handler) updateContact(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusNotFound, "no encontrado")
 		return
 	}
-	h.Audit(r.Context(), h.DB, p, "update", "contact", id, map[string]string{"name": req.Name})
+	h.Audit(r.Context(), h.DB, p, "update", "contact", id, nil)
 	h.getContact(w, r)
 }
 

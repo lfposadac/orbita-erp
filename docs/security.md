@@ -53,11 +53,22 @@ Todo lo que entra por (1) y (4) se trata como no confiable.
 
 Pruebas: `internal/platform/session/session_test.go` (unidad, con un `Store` en memoria) y `TestRefreshRotatesAndDetectsReuse`, `TestLogoutRevokesAccessAndRefresh`, `TestRefreshDeniedForDeactivatedUserAndOtherTenantIsolation` (integración).
 
+## Cuentas: MFA, contraseñas y eventos
+
+- **Verificación en dos pasos (TOTP, RFC 6238)** opcional para todos y exigible por la empresa a dueños y administradores ([ADR 0010](adr/0010-mfa-totp.md)). El login con MFA devuelve un token intermedio de 5 minutos con otra audiencia (`orbita-mfa`), que no sirve como access token. Ventana de ±30 s, un código no se acepta dos veces y hay 5 intentos por usuario cada 15 minutos. 10 códigos de recuperación de un solo uso, guardados como hash.
+- **Secretos en reposo**: el secreto TOTP se cifra con AES-256-GCM (`platform/secretbox`) usando `DATA_ENCRYPTION_KEY`, distinta de `JWT_SECRET`, y el id del usuario como dato asociado: copiar el secreto cifrado a otro usuario no funciona.
+- **Contraseñas** (NIST SP 800-63B): 10 a 72 caracteres, sin reglas de composición, rechazo de 9.151 contraseñas comunes, de caracteres repetidos o secuencias y de las que contienen el nombre, el correo o la empresa. Cambiarla exige la actual y cierra las demás sesiones.
+- **Eventos de seguridad** con IP y navegador en la bitácora y en los logs (`category=security`): registro, inicios exitosos y fallidos, MFA, contraseña, sesiones, reutilización de tokens, consentimientos y exportaciones.
+- **Bitácora inmutable**: un trigger impide `UPDATE`, `DELETE` y `TRUNCATE`. Solo la purga por retención y la eliminación de una empresa, que activan `orbita.audit_purge` dentro de su transacción, pueden borrar; y al eliminar un usuario solo se permite poner su `user_id` en `NULL`.
+- **Configuración de producción**: con `APP_ENV=production` la API no arranca con secretos de ejemplo, CORS abierto, modo demo o tokens de más de una hora.
+
+El estado de cada control frente a ISO/IEC 27002 y SOC 2 está en [compliance/](compliance/README.md).
+
 ## Controles por capa
 
 **HTTP**
 - IP del cliente: por defecto `RemoteAddr`. Solo con `TRUST_PROXY=true` (detrás de nginx o Render) se usa la entrada **más a la derecha** de `X-Forwarded-For`, la que agregó el proxy propio; las anteriores las controla el cliente. Así el rate limit no se esquiva con cabeceras falsas (probado).
-- Cabeceras: `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` en la API, CSP estricta en el frontend (`script-src 'self'`, sin recursos de terceros: las fuentes van empaquetadas).
+- Cabeceras: `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`, `Cache-Control: no-store` y HSTS (cuando la petición llega por TLS) en la API; CSP estricta en el frontend (`script-src 'self'`, sin recursos de terceros: las fuentes van empaquetadas).
 - CORS por lista blanca exacta (en producción el frontend se sirve desde el mismo origen y CORS no se usa).
 - `MaxBytesReader` de 1 MB.
 
@@ -74,8 +85,9 @@ Pruebas: `internal/platform/session/session_test.go` (unidad, con un `Store` en 
 - Las pruebas corren con `-race`.
 
 **Cadena de suministro**
-- `gosec` (SAST), `govulncheck` y `npm audit` en CI. Dependencias mínimas: el backend usa 4 módulos directos.
-- Imágenes: Go en `distroless/static:nonroot` (sin shell ni gestor de paquetes); nginx sin privilegios.
+- `gosec` y CodeQL (SAST), `govulncheck` y `npm audit` (SCA), gitleaks (secretos), revisión de dependencias en cada PR, Dependabot y SBOM CycloneDX en CI. Dependencias mínimas en el backend.
+- Herramientas de CI compiladas desde el proxy de módulos de Go (verificadas contra la base de sumas) en vez de Actions de terceros con etiquetas mutables.
+- Imágenes: Go en `distroless/static:nonroot` (sin shell ni gestor de paquetes); nginx sin privilegios. En compose: solo lectura, `cap_drop: ALL`, `no-new-privileges`, límites de memoria y procesos; PostgreSQL con SCRAM-SHA-256 y sin puertos publicados.
 
 **Frontend (web y app)**: CSP, anti-clickjacking, Markdown seguro, cierre por inactividad y entre pestañas: ver [frontend.md](frontend.md#seguridad-en-el-cliente).
 
@@ -89,10 +101,10 @@ Se documentan con honestidad para que nadie las descubra en producción:
 | --- | --- | --- |
 | El refresh token web está en `sessionStorage` | Un XSS podría leerlo. Mitigado: CSP estricta sin scripts de terceros, sin HTML de usuario, token de un solo uso con detección de reutilización y vida corta. Se eligió así porque la demo sirve web (GitHub Pages) y API (Render) en dominios distintos, donde las cookies de terceros fallan en Safari y Chrome. | Con web y API en el mismo dominio (Docker + nginx), refresh token en cookie `HttpOnly; Secure; SameSite=Strict; Path=/api/auth`. |
 | Rate limit en memoria | No se comparte entre réplicas. | Redis o rate limit en el proxy. |
-| Sin MFA | Contraseña como único factor. | TOTP para owner/admin. |
 | El registro responde 409 si el correo ya existe | Permite saber si un correo tiene cuenta (limitado por el rate limit). | Respuesta uniforme + verificación por correo. |
 | Sin Row-Level Security en PostgreSQL | El aislamiento depende del código de la aplicación (cubierto por pruebas). | Políticas RLS con `SET app.tenant_id` como defensa en profundidad. |
-| Sin cifrado de campos | Datos sensibles en claro dentro de la base. | Cifrado en reposo del volumen y de respaldos. |
+| Datos de negocio sin cifrado de campos | Contactos y documentos en claro dentro de la base (los secretos sí van cifrados). | Cifrado en reposo del volumen del proveedor; respaldos ya cifrados (`scripts/backup/`). |
+| Eventos de seguridad sin alertas automáticas | Un ataque se ve en la bitácora pero nadie recibe aviso. | Conectar los logs a un sistema de alertas ([endurecimiento](compliance/deployment-hardening.md)). |
 
 ## Verificar localmente
 

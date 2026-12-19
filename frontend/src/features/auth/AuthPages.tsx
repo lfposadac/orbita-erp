@@ -4,6 +4,8 @@ import { api, IS_REMOTE_DEMO } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { author } from '../../lib/author'
 import { ErrorBox, Field } from '../../components/ui'
+import { LegalLinks } from '../../components/LegalLinks'
+import type { MfaChallenge } from '../../lib/api'
 import { Logo } from '../../components/icons'
 import { t } from '../../i18n'
 import { LangSwitch } from '../../i18n/react'
@@ -25,9 +27,12 @@ function Side() {
           <li>{t('Un asistente que responde con tus datos, con el modelo de IA que elijas')}</li>
         </ul>
       </div>
-      <p className="small muted">
-        {t('Hecho por')} <Link to="/autor">{author.name}</Link>
-      </p>
+      <div className="stack" style={{ gap: 8 }}>
+        <p className="small muted">
+          {t('Hecho por')} <Link to="/autor">{author.name}</Link>
+        </p>
+        <LegalLinks />
+      </div>
     </aside>
   )
 }
@@ -69,6 +74,7 @@ function AuthLayout({ children }: { children: ReactNode }) {
 
 export function LoginPage() {
   const { login, logoutReason } = useAuth()
+  const [challenge, setChallenge] = useState<MfaChallenge | null>(null)
   const nav = useNavigate()
   const server = useServerWake()
   const [email, setEmail] = useState(IS_REMOTE_DEMO ? 'demo@orbita.dev' : '')
@@ -81,13 +87,22 @@ export function LoginPage() {
     setBusy(true)
     setError(null)
     try {
-      await login(email, password)
-      nav('/')
+      const c = await login(email, password)
+      if (c) setChallenge(c)
+      else nav('/')
     } catch (err) {
       setError(err)
     } finally {
       setBusy(false)
     }
+  }
+
+  if (challenge) {
+    return (
+      <AuthLayout>
+        <MfaStep challenge={challenge} onCancel={() => setChallenge(null)} />
+      </AuthLayout>
+    )
   }
 
   return (
@@ -109,6 +124,9 @@ export function LoginPage() {
         <button className="btn primary" disabled={busy} style={{ justifyContent: 'center', padding: '11px 16px' }}>
           {busy ? t('Entrando…') : t('Entrar')}
         </button>
+        <p className="small muted">
+          {t('Por seguridad registramos la IP y el navegador de cada inicio de sesión.')} <Link to="/legal/privacidad">{t('Política de privacidad')}</Link>
+        </p>
         {IS_REMOTE_DEMO ? (
           <p className="demo-hint">
             {t('Demo pública: los datos son de ejemplo y se recrean cada vez que el servidor arranca. Prueba convertir una cotización en pedido y facturarla.')}
@@ -125,6 +143,61 @@ export function LoginPage() {
         )}
       </form>
     </AuthLayout>
+  )
+}
+
+/** Segundo paso del login: código de la app autenticadora o de recuperación. */
+function MfaStep({ challenge, onCancel }: { challenge: MfaChallenge; onCancel: () => void }) {
+  const { verifyMfa } = useAuth()
+  const nav = useNavigate()
+  const [recovery, setRecovery] = useState(false)
+  const [code, setCode] = useState('')
+  const [error, setError] = useState<unknown>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await verifyMfa(recovery ? { mfa_token: challenge.mfa_token, recovery_code: code } : { mfa_token: challenge.mfa_token, code: code.replace(/\s/g, '') })
+      nav('/')
+    } catch (err) {
+      setError(err)
+      setCode('')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} aria-labelledby="mfa-title">
+      <h1 id="mfa-title">{t('Verificación en dos pasos')}</h1>
+      <p className="muted">
+        {recovery ? t('Escribe uno de tus códigos de recuperación. Cada código sirve una sola vez.') : t('Escribe el código de 6 dígitos que muestra tu app autenticadora.')}
+      </p>
+      <ErrorBox error={error} />
+      {recovery ? (
+        <Field label={t('Código de recuperación')}>
+          <input className="input mono" name="recovery" autoComplete="off" spellCheck={false} autoCapitalize="characters" required maxLength={24} value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
+        </Field>
+      ) : (
+        <Field label={t('Código de verificación')}>
+          <input className="input mono" name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
+        </Field>
+      )}
+      <button className="btn primary" disabled={busy} style={{ justifyContent: 'center', padding: '11px 16px' }}>
+        {busy ? t('Verificando…') : t('Verificar')}
+      </button>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <button type="button" className="linklike" onClick={() => { setRecovery(!recovery); setCode(''); setError(null) }}>
+          {recovery ? t('Usar el código de la app') : t('Usar un código de recuperación')}
+        </button>
+        <button type="button" className="linklike" onClick={onCancel}>
+          {t('Volver')}
+        </button>
+      </div>
+    </form>
   )
 }
 
@@ -151,6 +224,9 @@ export function SignupPage() {
   const { signup } = useAuth()
   const nav = useNavigate()
   const [form, setForm] = useState({ company: '', name: '', email: '', password: '' })
+  // Casillas sin marcar: la aceptación debe ser un acto expreso de la persona.
+  const [acceptTerms, setAcceptTerms] = useState(false)
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value })
@@ -165,7 +241,7 @@ export function SignupPage() {
     setBusy(true)
     setError(null)
     try {
-      await signup(form)
+      await signup({ ...form, accept_terms: acceptTerms, accept_privacy: acceptPrivacy })
       nav('/')
     } catch (err) {
       setError(err)
@@ -199,6 +275,22 @@ export function SignupPage() {
             <span key={i} className={score >= i ? 'on' : ''} />
           ))}
         </div>
+        <fieldset className="consents">
+          <legend className="sr-only">{t('Aceptación')}</legend>
+          <label className="check">
+            <input type="checkbox" required checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} />
+            <span>
+              {t('Acepto los')} <Link to="/legal/terminos" target="_blank">{t('términos y condiciones')}</Link>
+            </span>
+          </label>
+          <label className="check">
+            <input type="checkbox" required checked={acceptPrivacy} onChange={(e) => setAcceptPrivacy(e.target.checked)} />
+            <span>
+              {t('Autorizo el tratamiento de mis datos (nombre, correo y empresa) para crear y operar mi cuenta, según la')} <Link to="/legal/privacidad" target="_blank">{t('política de privacidad')}</Link>
+            </span>
+          </label>
+          <p className="small muted">{t('No enviamos publicidad ni compartimos tus datos con fines comerciales.')}</p>
+        </fieldset>
         <button className="btn primary" disabled={busy} style={{ justifyContent: 'center', padding: '11px 16px' }}>
           {busy ? t('Creando…') : t('Crear cuenta')}
         </button>

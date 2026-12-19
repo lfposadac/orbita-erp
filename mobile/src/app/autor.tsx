@@ -70,7 +70,7 @@ export default function Autor() {
 
 const st = StyleSheet.create({
   head: { alignItems: 'center', gap: 4, paddingVertical: space.l },
-  avatar: { width: 84, height: 84, backgroundColor: c.violet, borderBottomWidth: 4, borderBottomColor: c.pink, alignItems: 'center', justifyContent: 'center', marginBottom: space.s },
+  avatar: { width: 84, height: 84, backgroundColor: c.action, borderBottomWidth: 4, borderBottomColor: c.pink, alignItems: 'center', justifyContent: 'center', marginBottom: space.s },
   initials: { color: '#fff', fontSize: 30, fontWeight: '800' },
   title: { fontSize: 16, fontWeight: '600', color: c.pinkText },
 })

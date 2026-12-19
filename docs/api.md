@@ -15,7 +15,27 @@ Patrón **access token + refresh token**:
 | `POST` | `/auth/login` | Abre sesión. Devuelve el par de tokens y el usuario. |
 | `POST` | `/auth/refresh` | `{refresh_token}` → par nuevo (el anterior queda usado). 401 si es inválido, vencido o reutilizado. |
 | `POST` | `/auth/logout` | `{refresh_token}` → 204. Revoca la sesión en el servidor. |
-| `GET` | `/me` | Usuario actual y datos de la empresa (moneda, IVA). |
+| `POST` | `/auth/mfa` | `{mfa_token, code}` o `{mfa_token, recovery_code}` → par de tokens. Segundo paso cuando el login respondió `{mfa_required: true, mfa_token}`. |
+| `GET` | `/me` | Usuario actual y datos de la empresa (moneda, IVA), `mfa_enabled`, `mfa_setup_required` y `pending_consents`. |
+
+El registro exige `accept_terms: true` y `accept_privacy: true`; la API guarda la versión aceptada, la fecha y la IP.
+
+### Cuenta, seguridad y privacidad
+
+| Método | Ruta | Quién | Notas |
+| --- | --- | --- | --- |
+| `POST` | `/me/password` | todos | `{current_password, new_password}`; cierra las demás sesiones |
+| `POST` | `/me/sessions/revoke` | todos | Cierra las demás sesiones |
+| `POST` | `/me/mfa/setup` | todos | `{password}` → `{secret, otpauth_url, qr}` |
+| `POST` | `/me/mfa/enable` | todos | `{code}` → `{recovery_codes[10]}` (se muestran una sola vez) |
+| `POST` | `/me/mfa/disable` | todos | `{password, code}` o `{password, recovery_code}`; `403` si la empresa lo exige |
+| `POST` | `/me/consents` | todos | `{kinds: ["terms","privacy"]}` acepta la versión vigente |
+| `GET` | `/me/export` | todos | Descarga JSON con perfil, consentimientos, sesiones y actividad propios |
+| `GET` | `/tenant/export` | owner | Descarga JSON con todos los datos de la empresa |
+| `DELETE` | `/tenant` | owner | `{password, confirm: "<nombre de la empresa>"}`; irreversible; `403` en la demo |
+| `DELETE` | `/users/{id}` | owner, admin | Borra al usuario; un admin no borra a otro admin |
+
+Si la empresa exige MFA a dueños y administradores y la persona no la tiene, cualquier otra ruta responde `403` con `{"code": "mfa_setup_required"}`.
 
 `signup` y `login` tienen un límite de 10 intentos cada 5 minutos por IP (más 20 fallos por cuenta cada 15 minutos); `refresh` y `logout`, 60 cada 5 minutos. Las respuestas con tokens llevan `Cache-Control: no-store`.
 
@@ -64,11 +84,11 @@ Las listas aceptan `limit` (1–200, por defecto 50) y `offset`. Varias aceptan 
 
 | Método | Ruta | Rol | Cuerpo / parámetros |
 | --- | --- | --- | --- |
-| `PUT` | `/settings` | owner, admin | `{company, currency, tax_rate}` |
+| `PUT` | `/settings` | owner, admin | `{company, currency, tax_rate, require_mfa_admins?}` |
 | `GET` | `/users` | todos | |
 | `POST` | `/users` | owner, admin | `{name, email, password, role}` (`role` ≠ owner) |
 | `PATCH` | `/users/{id}` | owner, admin | `{role?, active?}`. No aplica al dueño ni a uno mismo. |
-| `GET` | `/audit` | owner, admin | `limit`, `offset` |
+| `GET` | `/audit` | owner, admin | `limit`, `offset`. Incluye eventos de seguridad (`entity: "security"`) con `ip` |
 
 ## CRM
 

@@ -50,6 +50,17 @@ func (m *memStore) FamilyActive(_ context.Context, family string, at time.Time) 
 	return false, nil
 }
 
+func (m *memStore) RevokeUser(_ context.Context, userID, except string, at time.Time) (int64, error) {
+	n := int64(0)
+	for i := range m.tokens {
+		if m.tokens[i].UserID == userID && m.tokens[i].FamilyID != except && m.tokens[i].RevokedAt == nil {
+			m.tokens[i].RevokedAt = &at
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (m *memStore) InTx(_ context.Context, fn func(Tx) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -165,5 +176,19 @@ func TestLogoutAndGarbage(t *testing.T) {
 		if _, err := m.Rotate(ctx, junk); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("%q debería ser inválido", junk)
 		}
+	}
+}
+
+func TestRevokeUserKeepsCurrentSession(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestManager()
+	cur, _ := m.Start(ctx, "u1", "t1")
+	other, _ := m.Start(ctx, "u1", "t1")
+	stranger, _ := m.Start(ctx, "u2", "t1")
+	if n, _ := m.RevokeUser(ctx, "u1", cur.FamilyID); n != 1 {
+		t.Fatalf("debía revocar 1 sesión, revocó %d", n)
+	}
+	if !m.Active(ctx, cur.FamilyID) || m.Active(ctx, other.FamilyID) || !m.Active(ctx, stranger.FamilyID) {
+		t.Fatal("solo la otra sesión de u1 debía cerrarse")
 	}
 }

@@ -16,12 +16,20 @@ export const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 export const IS_REMOTE_DEMO = import.meta.env.VITE_DEMO === 'true'
 
 export type AuthResponse = TokenPair & { user: Me }
+/** Respuesta del login cuando la cuenta tiene verificación en dos pasos. */
+export interface MfaChallenge {
+  mfa_required: true
+  mfa_token: string
+}
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** Código estable para la interfaz (p. ej. mfa_setup_required). */
+  code?: string
+  constructor(status: number, message: string, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 
@@ -82,7 +90,10 @@ async function raw<T>(method: string, path: string, body: unknown, token: string
   }
   if (res.status === 204) return undefined as T
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? t('Error {status}', { status: res.status }))
+  if (!res.ok) {
+    const e = data as { error?: string; code?: string }
+    throw new ApiError(res.status, e.error ?? t('Error {status}', { status: res.status }), e.code)
+  }
   return data as T
 }
 
@@ -107,11 +118,24 @@ export const api = {
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),
   put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
-  del: (path: string) => request<void>('DELETE', path),
+  del: (path: string, body?: unknown) => request<void>('DELETE', path, body),
   /** El plan gratuito de Render tarda ~1 min en despertar: este ping espera hasta 2 min. */
   wake: () => raw<{ status: string }>('GET', '/health', undefined, null, 120_000),
-  /** Login y registro no llevan token. */
-  auth: (path: '/auth/login' | '/auth/signup', body: unknown) => raw<AuthResponse>('POST', path, body, null),
+  /** Login y registro no llevan token. El login puede pedir el segundo factor. */
+  auth: (path: '/auth/login' | '/auth/signup', body: unknown) => raw<AuthResponse | MfaChallenge>('POST', path, body, null),
+  /** Segundo paso del login: código TOTP o de recuperación. */
+  mfa: (body: { mfa_token: string; code?: string; recovery_code?: string }) => raw<AuthResponse>('POST', '/auth/mfa', body, null),
+}
+
+/** Descarga un JSON de la API como archivo (exportaciones de datos). */
+export async function downloadJSON(path: string, filename: string) {
+  const data = await api.get<unknown>(path)
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename })
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 /** Construye un query string omitiendo valores vacíos. */

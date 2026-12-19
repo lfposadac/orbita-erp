@@ -63,7 +63,7 @@ export default function Asistente() {
           </View>
         )}
         {msgs.map((m, i) => (
-          <View key={i} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '88%', backgroundColor: m.role === 'user' ? c.violet : c.surface2, padding: 12, borderWidth: m.role === 'user' ? 0 : 1, borderColor: c.lineSoft }}>
+          <View key={i} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '88%', backgroundColor: m.role === 'user' ? c.action : c.surface2, padding: 12, borderWidth: m.role === 'user' ? 0 : 1, borderColor: c.lineSoft }}>
             <Text style={{ color: m.role === 'user' ? '#fff' : c.ink, fontSize: 15, lineHeight: 21 }}>{m.content}</Text>
           </View>
         ))}

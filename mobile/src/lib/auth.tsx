@@ -1,13 +1,16 @@
 import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { api, endSession, refreshSession, session } from './api'
+import { api, endSession, refreshSession, session, type AuthResponse, type MfaChallenge } from './api'
 import { setCurrency } from './format'
 import type { Me } from './types'
 
 interface AuthState {
   me: Me | null
   ready: boolean
-  login: (email: string, password: string) => Promise<void>
+  /** Devuelve el desafío si la cuenta pide verificación en dos pasos. */
+  login: (email: string, password: string) => Promise<MfaChallenge | null>
+  verifyMfa: (body: { mfa_token: string; code?: string; recovery_code?: string }) => Promise<void>
+  refresh: () => Promise<void>
   logout: () => Promise<void>
   canWrite: boolean
 }
@@ -40,16 +43,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setReady(true))
   }, [logout])
 
-  const login = useCallback(async (email: string, password: string) => {
-    const r = await api.login(email, password)
+  const start = useCallback(async (r: AuthResponse) => {
     await session.save(r)
     setCurrency(r.user.currency)
     setMe(r.user)
   }, [])
 
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const r = await api.login(email, password)
+      if ('mfa_required' in r) return r
+      await start(r)
+      return null
+    },
+    [start],
+  )
+
+  const verifyMfa = useCallback(
+    async (body: { mfa_token: string; code?: string; recovery_code?: string }) => {
+      await start(await api.mfa(body))
+    },
+    [start],
+  )
+
+  const refresh = useCallback(async () => {
+    setMe(await api.get<Me>('/me'))
+  }, [])
+
   const value = useMemo(
-    () => ({ me, ready, login, logout, canWrite: !!me && me.role !== 'viewer' }),
-    [me, ready, login, logout],
+    () => ({ me, ready, login, verifyMfa, refresh, logout, canWrite: !!me && me.role !== 'viewer' }),
+    [me, ready, login, verifyMfa, refresh, logout],
   )
   return <Ctx value={value}>{children}</Ctx>
 }

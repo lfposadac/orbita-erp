@@ -76,7 +76,7 @@ func TestEveryUserMessageHasEnglish(t *testing.T) {
 			case *ast.Ident:
 				name = fn.Name
 			}
-			if name != "Error" && name != "Errf" {
+			if name != "Error" && name != "Errf" && name != "ErrorCode" {
 				return true
 			}
 			lit, ok := call.Args[len(call.Args)-1].(*ast.BasicLit)

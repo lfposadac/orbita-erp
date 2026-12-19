@@ -25,6 +25,15 @@ type Config struct {
 	AIModel         string
 	AITimeout       time.Duration
 	AIMaxConcurrent int // llamadas simultáneas al proveedor de IA por réplica
+	// Production endurece los valores por defecto y rechaza configuraciones
+	// peligrosas al arrancar (APP_ENV=production).
+	Production bool
+	// DataKey cifra datos sensibles en reposo (secretos TOTP). Debe ser distinta
+	// de JWT_SECRET: comprometer una no debe comprometer la otra.
+	DataKey []byte
+	// AuditRetentionDays: días que se conserva la bitácora antes de purgarla
+	// (AUDIT_RETENTION_DAYS, 730 por defecto; 0 = no purgar).
+	AuditRetentionDays int
 }
 
 func env(key, def string) string {
@@ -58,6 +67,10 @@ func Load() (Config, error) {
 	if n, err := strconv.Atoi(env("AI_MAX_CONCURRENT", "8")); err == nil && n > 0 {
 		c.AIMaxConcurrent = n
 	}
+	c.AuditRetentionDays = 730
+	if n, err := strconv.Atoi(env("AUDIT_RETENTION_DAYS", "730")); err == nil && n >= 0 {
+		c.AuditRetentionDays = n
+	}
 	c.AccessTTL = duration("ACCESS_TOKEN_TTL", 15*time.Minute)
 	c.RefreshTTL = duration("REFRESH_TOKEN_TTL", 24*time.Hour)
 	c.SessionMax = duration("SESSION_MAX_TTL", 7*24*time.Hour)
@@ -72,7 +85,64 @@ func Load() (Config, error) {
 	if len(c.JWTSecret) < 32 {
 		return c, errors.New("JWT_SECRET debe tener al menos 32 caracteres")
 	}
-	return c, nil
+	c.Production = env("APP_ENV", "development") == "production"
+	c.DataKey = []byte(os.Getenv("DATA_ENCRYPTION_KEY"))
+	if len(c.DataKey) == 0 && !c.Production {
+		// En desarrollo se deriva de JWT_SECRET con separación de dominio para
+		// que todo funcione sin configurar nada. En producción es obligatoria.
+		c.DataKey = append([]byte("orbita-dev-data-key:"), c.JWTSecret...)
+	}
+	return c, c.Validate()
+}
+
+// Validate rechaza configuraciones inseguras. En desarrollo solo exige lo
+// mínimo; con APP_ENV=production la API no arranca si algo falla (ISO 27002
+// 8.9, gestión de la configuración; SOC 2 CC6.1/CC8.1).
+func (c Config) Validate() error {
+	if len(c.DataKey) < 32 {
+		return errors.New("DATA_ENCRYPTION_KEY debe tener al menos 32 caracteres")
+	}
+	if !c.Production {
+		return nil
+	}
+	var problems []string
+	if c.DemoMode {
+		problems = append(problems, "DEMO_MODE=true borra y recrea datos en cada arranque")
+	}
+	if string(c.DataKey) == string(c.JWTSecret) {
+		problems = append(problems, "DATA_ENCRYPTION_KEY debe ser distinta de JWT_SECRET")
+	}
+	low := strings.ToLower(string(c.JWTSecret))
+	for _, weak := range []string{"change", "cambia", "secret", "example", "ejemplo", "orbita"} {
+		if strings.Contains(low, weak) {
+			problems = append(problems, "JWT_SECRET parece un valor de ejemplo; genera uno con: openssl rand -base64 48")
+			break
+		}
+	}
+	for _, o := range c.CORSOrigins {
+		if o == "*" || strings.HasPrefix(o, "http://") && !strings.Contains(o, "localhost") && !strings.Contains(o, "127.0.0.1") {
+			problems = append(problems, "CORS_ORIGINS solo admite orígenes https:// explícitos en producción ("+o+")")
+		}
+	}
+	if c.AccessTTL > time.Hour {
+		problems = append(problems, "ACCESS_TOKEN_TTL no debe superar 1h en producción")
+	}
+	if c.AIBaseURL != "" && strings.HasPrefix(c.AIBaseURL, "http://") && !isPrivateHost(c.AIBaseURL) {
+		problems = append(problems, "AI_BASE_URL debe usar https:// salvo que sea un servicio interno (ollama, localhost)")
+	}
+	if len(problems) > 0 {
+		return errors.New("configuración insegura para producción:\n  - " + strings.Join(problems, "\n  - "))
+	}
+	return nil
+}
+
+func isPrivateHost(u string) bool {
+	for _, h := range []string{"://localhost", "://127.0.0.1", "://ollama", "://host.docker.internal", "://10.", "://192.168.", "://172."} {
+		if strings.Contains(u, h) {
+			return true
+		}
+	}
+	return false
 }
 
 // AIEnabled indica si hay un proveedor de IA configurado. El ERP funciona igual sin él.

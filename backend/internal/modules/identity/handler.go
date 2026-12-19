@@ -19,6 +19,10 @@ type signupReq struct {
 	Name     string `json:"name"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	// Aceptación expresa: términos y autorización de tratamiento de datos
+	// (casillas sin marcar por defecto en la interfaz).
+	AcceptTerms   bool `json:"accept_terms"`
+	AcceptPrivacy bool `json:"accept_privacy"`
 }
 
 // authResp entrega el par de tokens. El access token es corto y va en cada
@@ -41,13 +45,38 @@ type meResp struct {
 	Company  string  `json:"company"`
 	Currency string  `json:"currency"`
 	TaxRate  float64 `json:"tax_rate"`
+	// MFAEnabled: la persona tiene verificación en dos pasos.
+	MFAEnabled bool `json:"mfa_enabled"`
+	// RequireMFAAdmins: política de la empresa para dueños y administradores.
+	RequireMFAAdmins bool `json:"require_mfa_admins"`
+	// MFASetupRequired: la política le exige MFA y aún no la activó; la API
+	// solo le deja activarla (ver server.authenticate).
+	MFASetupRequired bool `json:"mfa_setup_required"`
+	// PendingConsents: documentos legales cuya versión vigente falta aceptar.
+	PendingConsents []string `json:"pending_consents"`
 }
 
-func validPassword(pw string) error {
-	if len(pw) < 10 || len(pw) > 72 {
+// validPassword aplica la política de contraseñas (auth.ValidatePassword) y
+// la traduce a mensajes para la persona. related: nombre, parte local del
+// correo y empresa.
+func validPassword(pw string, related ...string) error {
+	switch err := auth.ValidatePassword(pw, related...); {
+	case err == nil:
+		return nil
+	case errors.Is(err, auth.ErrPasswordCommon):
+		return httpx.Errf(http.StatusBadRequest, "esa contraseña es muy común o fácil de adivinar; elige otra")
+	case errors.Is(err, auth.ErrPasswordPersonal):
+		return httpx.Errf(http.StatusBadRequest, "la contraseña no puede contener tu nombre, tu correo ni el nombre de la empresa")
+	default:
 		return httpx.Errf(http.StatusBadRequest, "la contraseña debe tener entre 10 y 72 caracteres")
 	}
-	return nil
+}
+
+// emailLocal devuelve lo que va antes de @ (el dominio suele ser el de la empresa
+// o un proveedor de correo: no aporta a la política).
+func emailLocal(email string) string {
+	local, _, _ := strings.Cut(email, "@")
+	return local
 }
 
 var defaultStages = []struct {
@@ -101,20 +130,27 @@ func (h *Handler) signup(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "empresa, nombre y un email válido son obligatorios")
 		return
 	}
-	if err := validPassword(req.Password); err != nil {
+	if !req.AcceptTerms || !req.AcceptPrivacy {
+		httpx.Error(w, http.StatusBadRequest, "para crear la cuenta debes aceptar los términos y autorizar el tratamiento de tus datos")
+		return
+	}
+	if err := validPassword(req.Password, req.Name, emailLocal(req.Email), req.Company); err != nil {
 		h.Fail(w, r, err)
 		return
 	}
 	var tenantID, userID string
 	err := pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
 		var err error
-		tenantID, userID, err = CreateTenant(r.Context(), tx, req.Company, req.Name, req.Email, req.Password)
-		return err
+		if tenantID, userID, err = CreateTenant(r.Context(), tx, req.Company, req.Name, req.Email, req.Password); err != nil {
+			return err
+		}
+		return recordConsents(r.Context(), tx, tenantID, userID, "terms", "privacy")
 	})
 	if err != nil {
 		h.Fail(w, r, err)
 		return
 	}
+	h.SecurityEvent(r.Context(), tenantID, userID, "signup", nil)
 	h.respondAuth(w, r, userID, tenantID, http.StatusCreated)
 }
 
@@ -133,31 +169,54 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var id, tenantID, hash string
-	var active bool
-	err := h.DB.QueryRow(r.Context(), `SELECT id, tenant_id, password_hash, active FROM users WHERE lower(email)=$1`,
-		account).Scan(&id, &tenantID, &hash, &active)
+	var active, mfaOn bool
+	err := h.DB.QueryRow(r.Context(), `SELECT id, tenant_id, password_hash, active, mfa_enabled FROM users WHERE lower(email)=$1`,
+		account).Scan(&id, &tenantID, &hash, &active, &mfaOn)
 	if err != nil {
 		auth.BurnTime(req.Password)
 		h.failures.Allow(account) // también se cuentan correos inexistentes: no revela cuáles existen
+		h.SecurityEvent(r.Context(), "", "", "login_failed", nil)
 		httpx.Error(w, http.StatusUnauthorized, "credenciales inválidas")
 		return
 	}
 	if !auth.CheckPassword(hash, req.Password) || !active {
 		h.failures.Allow(account)
-		h.Log.Warn("login fallido", "ip", httpx.IP(r))
+		reason := "password"
+		if !active {
+			reason = "inactive"
+		}
+		h.SecurityEvent(r.Context(), tenantID, id, "login_failed", map[string]any{"reason": reason})
 		httpx.Error(w, http.StatusUnauthorized, "credenciales inválidas")
 		return
 	}
+	if mfaOn {
+		// Contraseña correcta, pero falta el segundo factor: no se abre sesión,
+		// se entrega un token de 5 minutos que solo sirve en /auth/mfa.
+		challenge, err := h.tokens.IssueMFAChallenge(id, tenantID)
+		if err != nil {
+			h.Fail(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		httpx.JSON(w, http.StatusOK, map[string]any{"mfa_required": true, "mfa_token": challenge})
+		return
+	}
+	h.SecurityEvent(r.Context(), tenantID, id, "login_success", map[string]any{"mfa": false})
 	h.respondAuth(w, r, id, tenantID, http.StatusOK)
 }
 
 func (h *Handler) loadMe(ctx context.Context, userID, tenantID string) (meResp, error) {
 	var m meResp
 	err := h.DB.QueryRow(ctx, `
-		SELECT u.id, u.name, u.email, u.role, t.id, t.name, t.currency, t.tax_rate::float8
+		SELECT u.id, u.name, u.email, u.role, t.id, t.name, t.currency, t.tax_rate::float8, u.mfa_enabled, t.require_mfa_admins
 		FROM users u JOIN tenants t ON t.id=u.tenant_id
 		WHERE u.id=$1 AND u.tenant_id=$2`, userID, tenantID).
-		Scan(&m.ID, &m.Name, &m.Email, &m.Role, &m.TenantID, &m.Company, &m.Currency, &m.TaxRate)
+		Scan(&m.ID, &m.Name, &m.Email, &m.Role, &m.TenantID, &m.Company, &m.Currency, &m.TaxRate, &m.MFAEnabled, &m.RequireMFAAdmins)
+	if err != nil {
+		return m, err
+	}
+	m.MFASetupRequired = MFARequired(auth.Role(m.Role), m.RequireMFAAdmins) && !m.MFAEnabled
+	m.PendingConsents, err = h.pendingConsents(ctx, userID)
 	return m, err
 }
 
@@ -202,7 +261,7 @@ func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
 	g, err := h.sessions.Rotate(r.Context(), req.RefreshToken)
 	if err != nil {
 		if errors.Is(err, session.ErrReused) {
-			h.Log.Warn("refresh token reutilizado: familia revocada", "ip", httpx.IP(r))
+			h.SecurityEvent(r.Context(), g.TenantID, g.UserID, "refresh_reuse_detected", map[string]any{"action": "session_revoked"})
 		}
 		if errors.Is(err, session.ErrInvalid) || errors.Is(err, session.ErrReused) {
 			httpx.Error(w, http.StatusUnauthorized, "sesión inválida o expirada")
@@ -258,9 +317,10 @@ func (h *Handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Company  string  `json:"company"`
-		Currency string  `json:"currency"`
-		TaxRate  float64 `json:"tax_rate"`
+		Company          string  `json:"company"`
+		Currency         string  `json:"currency"`
+		TaxRate          float64 `json:"tax_rate"`
+		RequireMFAAdmins *bool   `json:"require_mfa_admins"`
 	}
 	if err := httpx.Decode(r, &req); err != nil {
 		h.Fail(w, r, err)
@@ -272,8 +332,8 @@ func (h *Handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "datos de configuración inválidos")
 		return
 	}
-	if _, err := h.DB.Exec(r.Context(), `UPDATE tenants SET name=$2, currency=$3, tax_rate=$4 WHERE id=$1`,
-		p.TenantID, req.Company, req.Currency, req.TaxRate); err != nil {
+	if _, err := h.DB.Exec(r.Context(), `UPDATE tenants SET name=$2, currency=$3, tax_rate=$4, require_mfa_admins=COALESCE($5, require_mfa_admins) WHERE id=$1`,
+		p.TenantID, req.Company, req.Currency, req.TaxRate, req.RequireMFAAdmins); err != nil {
 		h.Fail(w, r, err)
 		return
 	}
@@ -331,7 +391,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "nombre, email y rol (admin, sales o viewer) son obligatorios")
 		return
 	}
-	if err := validPassword(req.Password); err != nil {
+	if err := validPassword(req.Password, req.Name, emailLocal(req.Email)); err != nil {
 		h.Fail(w, r, err)
 		return
 	}
@@ -348,7 +408,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, err)
 		return
 	}
-	h.Audit(r.Context(), h.DB, p, "create", "user", u.ID, map[string]string{"email": u.Email, "role": u.Role})
+	h.Audit(r.Context(), h.DB, p, "create", "user", u.ID, map[string]string{"role": u.Role}) // sin correo: minimización
 	httpx.JSON(w, http.StatusCreated, u)
 }
 
@@ -393,6 +453,13 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Audit(r.Context(), h.DB, p, "update", "user", id, req)
+	if req.Active != nil && !*req.Active {
+		// Baja de acceso (ISO 27002 5.18; SOC 2 CC6.2): además de que el
+		// middleware ya rechaza a usuarios inactivos, se revocan sus sesiones.
+		if _, err := h.sessions.RevokeUser(r.Context(), id, ""); err != nil {
+			h.Log.Warn("no se pudieron revocar las sesiones del usuario desactivado", "err", err)
+		}
+	}
 	httpx.JSON(w, http.StatusOK, u)
 }
 
@@ -404,7 +471,7 @@ func (h *Handler) listAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	limit, offset := httpx.Paging(r)
 	rows, err := h.DB.Query(r.Context(), `
-		SELECT a.id, a.action, a.entity, COALESCE(a.entity_id::text,''), a.data, a.created_at, COALESCE(u.name,'')
+		SELECT a.id, a.action, a.entity, COALESCE(a.entity_id::text,''), a.data, a.created_at, COALESCE(u.name,''), COALESCE(host(a.ip),'')
 		FROM audit_log a LEFT JOIN users u ON u.id=a.user_id
 		WHERE a.tenant_id=$1 ORDER BY a.id DESC LIMIT $2 OFFSET $3`, p.TenantID, limit, offset)
 	if err != nil {
@@ -419,10 +486,11 @@ func (h *Handler) listAudit(w http.ResponseWriter, r *http.Request) {
 		Data      map[string]any `json:"data"`
 		CreatedAt time.Time      `json:"created_at"`
 		User      string         `json:"user"`
+		IP        string         `json:"ip,omitempty"`
 	}
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (entry, error) {
 		var e entry
-		err := row.Scan(&e.ID, &e.Action, &e.Entity, &e.EntityID, &e.Data, &e.CreatedAt, &e.User)
+		err := row.Scan(&e.ID, &e.Action, &e.Entity, &e.EntityID, &e.Data, &e.CreatedAt, &e.User, &e.IP)
 		return e, err
 	})
 	if err != nil {

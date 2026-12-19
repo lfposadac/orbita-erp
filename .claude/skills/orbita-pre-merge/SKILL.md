@@ -41,6 +41,16 @@ cd frontend && npm run build
 - [ ] Si cambió `frontend/src/lib/types.ts` o `format.ts`, la copia en `mobile/src/lib/` quedó igual.
 - [ ] App móvil: `cd mobile && npm run lint && npm run typecheck`.
 
+**Privacidad y cumplimiento** (ver `docs/compliance/`)
+- [ ] Ningún SDK, cookie, píxel o servicio de terceros nuevo en web o app; si algo se guarda en el navegador, está en `frontend/src/lib/storage.ts`.
+- [ ] Un dato personal nuevo está en `docs/compliance/data-inventory.md`, en la exportación `/me/export` y se borra con el usuario o la empresa.
+- [ ] La bitácora (`h.Audit`) guarda identificadores, no nombres, correos ni notas.
+- [ ] Si cambió un control de seguridad, se actualizó `statement-of-applicability.md`; si cambió un documento legal de forma sustancial, se subió la versión en backend y frontend.
+- [ ] Sin afirmaciones que el código no pueda respaldar («100 % seguro», «certificado», clientes o cifras inventadas).
+
+**Accesibilidad**
+- [ ] Contraste AA (texto 4,5:1, bordes de controles 3:1), objetivos de 24 px, todo operable con teclado, imágenes con `alt`.
+
 **Documentación**
 - [ ] `docs/api.md` actualizado si cambió la API.
 - [ ] ADR nuevo si hubo una decisión de diseño relevante.

@@ -8,6 +8,7 @@ import { setCurrency } from './lib/format'
 import { pages } from './lib/routes'
 import { Skeleton, ToastProvider } from './components/ui'
 import { Layout } from './components/Layout'
+import { StorageNotice } from './components/StorageNotice'
 import { t } from './i18n'
 import { I18nProvider } from './i18n/react'
 import { LoginPage, SignupPage } from './features/auth/AuthPages'
@@ -59,6 +60,7 @@ function Routed() {
     <Suspense fallback={<Skeleton rows={6} />}>
       <Routes>
         <Route path="autor" element={<AuthorPage />} />
+        <Route path="legal/:doc" element={<pages.legal />} />
         <Route path="app/*" element={<ExpoAppRedirect />} />
         {!me ? (
           <>
@@ -95,6 +97,7 @@ createRoot(document.getElementById('root')!).render(
           <ToastProvider>
             <I18nProvider>
               <Routed />
+              <StorageNotice />
             </I18nProvider>
           </ToastProvider>
         </AuthProvider>

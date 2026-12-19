@@ -1,18 +1,35 @@
 # Órbita: stack completo.
-#   cp .env.example .env   # y define JWT_SECRET y POSTGRES_PASSWORD
+#   cp .env.example .env   # y define POSTGRES_PASSWORD, JWT_SECRET y DATA_ENCRYPTION_KEY
 #   docker compose up -d --build
 #   docker compose run --rm api /seed          # datos demo (opcional)
 #   docker compose --profile ai up -d          # + modelo local con Ollama (opcional)
 name: orbita
 
+# Endurecimiento común (CIS Docker Benchmark 5.x; ISO/IEC 27002:2022 8.9):
+# sin escalada de privilegios, sin capacidades extra, límites de memoria y
+# procesos, y logs con rotación para no llenar el disco.
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
 services:
   db:
     image: postgres:16.6-alpine
+    <<: *hardening
     restart: unless-stopped
+    # Sin puertos publicados: solo la API la alcanza por la red interna.
+    shm_size: 128mb
+    mem_limit: 1g
+    pids_limit: 200
     environment:
       POSTGRES_USER: orbita
       POSTGRES_DB: orbita
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}
+      # SCRAM-SHA-256 en vez de md5 para las contraseñas de la base.
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
       TZ: ${TZ:-America/Bogota}
       PGTZ: ${TZ:-America/Bogota}
     volumes:
@@ -26,9 +43,17 @@ services:
 
   api:
     build: ./backend
+    <<: *hardening
     restart: unless-stopped
+    # Binario estático en distroless sin shell, usuario nonroot y disco de solo lectura.
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 512m
+    pids_limit: 100
     env_file: .env
     environment:
+      APP_ENV: ${APP_ENV:-production}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?define DATA_ENCRYPTION_KEY en .env (openssl rand -base64 48)}
       DATABASE_URL: postgres://orbita:${POSTGRES_PASSWORD}@db:5432/orbita?sslmode=disable
       TZ: ${TZ:-America/Bogota}
       # la API solo es alcanzable a través de nginx, que agrega la IP real al final de X-Forwarded-For
@@ -45,7 +70,15 @@ services:
 
   web:
     build: ./frontend
+    <<: *hardening
     restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 128m
+    pids_limit: 50
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
     ports:
       - "${WEB_PORT:-8080}:8080"
     depends_on:

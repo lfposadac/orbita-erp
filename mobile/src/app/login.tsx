@@ -2,19 +2,23 @@ import { useEffect, useState } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { Link, Redirect } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { api } from '@/lib/api'
+import { api, type MfaChallenge } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { author } from '@/lib/author'
 import { c, space } from '@/lib/theme'
 import { Button, ErrorText, Field } from '@/components/ui'
 import { Logo } from '@/components/icons'
+import { LegalLinks, openLegal } from '@/components/Legal'
 import { t } from '@/i18n'
 import { LangSwitch } from '@/i18n/react'
 
 type ServerState = 'waking' | 'up' | 'down'
 
 export default function Login() {
-  const { me, ready, login } = useAuth()
+  const { me, ready, login, verifyMfa } = useAuth()
+  const [challenge, setChallenge] = useState<MfaChallenge | null>(null)
+  const [code, setCode] = useState('')
+  const [recovery, setRecovery] = useState(false)
   const insets = useSafeAreaInsets()
   const [email, setEmail] = useState('demo@orbita.dev')
   const [password, setPassword] = useState('demo-orbita-2026')
@@ -33,9 +37,24 @@ export default function Login() {
     setBusy(true)
     setError(null)
     try {
-      await login(email.trim(), password)
+      const c = await login(email.trim(), password)
+      if (c) setChallenge(c)
     } catch (e) {
       setError(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submitCode() {
+    if (!challenge) return
+    setBusy(true)
+    setError(null)
+    try {
+      await verifyMfa(recovery ? { mfa_token: challenge.mfa_token, recovery_code: code.trim() } : { mfa_token: challenge.mfa_token, code: code.replace(/\s/g, '') })
+    } catch (e) {
+      setError(e)
+      setCode('')
     } finally {
       setBusy(false)
     }
@@ -56,6 +75,28 @@ export default function Login() {
         </Text>
         <Text style={st.lead}>{t('ERP y CRM multiempresa: Go, PostgreSQL, React y React Native con Expo.')}</Text>
 
+        {challenge ? (
+          <View style={st.card}>
+            <Text style={st.cardTitle} accessibilityRole="header">{t('Verificación en dos pasos')}</Text>
+            <Text style={st.hint}>{recovery ? t('Escribe uno de tus códigos de recuperación. Cada código sirve una sola vez.') : t('Escribe el código de 6 dígitos que muestra tu app autenticadora.')}</Text>
+            <ErrorText error={error} />
+            <Field
+              label={recovery ? t('Código de recuperación') : t('Código de verificación')}
+              value={code}
+              onChangeText={setCode}
+              autoCapitalize="characters"
+              autoComplete={recovery ? 'off' : 'one-time-code'}
+              textContentType={recovery ? 'none' : 'oneTimeCode'}
+              keyboardType={recovery ? 'default' : 'number-pad'}
+              maxLength={recovery ? 24 : 7}
+              autoFocus
+              onSubmitEditing={submitCode}
+            />
+            <Button label={t('Verificar')} kind="primary" onPress={submitCode} busy={busy} />
+            <Button label={recovery ? t('Usar el código de la app') : t('Usar un código de recuperación')} onPress={() => { setRecovery(!recovery); setCode(''); setError(null) }} />
+            <Button label={t('Volver')} onPress={() => { setChallenge(null); setCode(''); setError(null) }} />
+          </View>
+        ) : (
         <View style={st.card}>
           <Text style={st.cardTitle}>{t('Entrar a la demo')}</Text>
           <ServerBanner state={server} />
@@ -64,7 +105,14 @@ export default function Login() {
           <Field label={t('Contraseña')} value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" onSubmitEditing={submit} />
           <Button label={t('Entrar')} kind="primary" onPress={submit} busy={busy} />
           <Text style={st.hint}>{t('La demo se reinicia con datos de ejemplo cada vez que el servidor arranca. Puedes crear, convertir y facturar sin miedo.')}</Text>
+          <Text style={st.hint}>
+            {t('Por seguridad registramos la IP y el navegador de cada inicio de sesión.')}{' '}
+            <Text style={{ color: c.violetText, textDecorationLine: 'underline' }} accessibilityRole="link" onPress={() => openLegal('privacidad')}>
+              {t('Política de privacidad')}
+            </Text>
+          </Text>
         </View>
+        )}
 
         <Link href="/autor" asChild>
           <Pressable style={st.author} accessibilityRole="link">
@@ -73,6 +121,7 @@ export default function Login() {
             <Text style={st.authorSmall}>{t('{title}, ver perfil y contacto', { title: author.title })}</Text>
           </Pressable>
         </Link>
+        <LegalLinks />
       </ScrollView>
     </KeyboardAvoidingView>
   )

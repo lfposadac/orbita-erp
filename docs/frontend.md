@@ -73,7 +73,9 @@ Tema oscuro, colores planos, esquinas rectas. Tokens en `frontend/src/styles.css
 | `--surface` / `-2` / `-3` | `#141019` / `#1b1524` / `#241c30` | tarjetas, campos, estados hover |
 | `--line` | `#2b2238` | bordes |
 | `--text` / `--muted` | `#f5f2fa` / `#9d93b2` | texto |
-| `--violet` | `#8b5cf6` | acción principal, barras, página actual |
+| `--violet` | `#8b5cf6` | barras, bordes y acentos (no como fondo de texto blanco) |
+| `--violet-strong` | `#7c3aed` | fondo de la acción principal (blanco encima: 5,7:1) |
+| `--control-line` | `#76688c` | borde de campos (3,7:1) |
 | `--pink` | `#ec4899` | acento: pestaña activa, foco, mes en curso, avisos |
 | verde / ámbar / rojo | `#34d399` / `#fbbf24` / `#fb7185` | estados de documentos |
 
@@ -106,6 +108,14 @@ Defensa en profundidad: el servidor valida todo igual, pero el cliente no debe f
 - Pestañas con `role="tablist"`, `aria-selected`, flechas izquierda/derecha; paginación con `aria-current="page"`; filtros con `aria-pressed`.
 - El gráfico de ventas es `role="img"` con el resumen completo en `aria-label`.
 - En la app: `accessibilityRole`, `accessibilityState` y `accessibilityLabel` en botones, selectores y paginación.
+- Contraste WCAG 2.2 AA verificado con axe-core en 13 pantallas (0 violaciones): botones principales en `#7c3aed`, bordes de campos en `#76688c`, enlaces subrayados dentro de textos, objetivos de 24 px y selector de etapa como alternativa al arrastre del pipeline. Ver [compliance/accessibility.md](compliance/accessibility.md).
+
+## Privacidad y documentos legales
+
+- **Sin cookies, analítica ni SDK de terceros.** Todo lo que se guarda en el navegador está declarado en `src/lib/storage.ts`, que alimenta el aviso de almacenamiento, el panel de Ajustes > Privacidad y la política de cookies.
+- **Documentos legales** en Markdown por idioma (`src/legal/{es,en}/`), públicos en `/legal/:doc`, con los datos del responsable desde `lib/author.ts`. Su versión (`src/legal/version.ts`) debe coincidir con la del backend; una prueba de Go lo verifica.
+- **Consentimiento**: casillas sin marcar en el registro; `Gates` pide aceptar una versión nueva (o activar MFA si la empresa lo exige) antes de mostrar la aplicación, con la opción de cerrar sesión.
+- Detalle en [compliance/legal-privacy-audit.md](compliance/legal-privacy-audit.md).
 
 ## Skills usados
 

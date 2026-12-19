@@ -58,6 +58,9 @@ type Store interface {
 	Insert(ctx context.Context, t Token) error
 	RevokeByHash(ctx context.Context, hash []byte, at time.Time) error
 	FamilyActive(ctx context.Context, familyID string, at time.Time) (bool, error)
+	// RevokeUser revoca todas las sesiones de un usuario salvo exceptFamily
+	// (vacío = todas). Lo usan el cambio de contraseña y «cerrar las demás sesiones».
+	RevokeUser(ctx context.Context, userID, exceptFamily string, at time.Time) (int64, error)
 	// InTx ejecuta fn en una transacción y la confirma aunque fn devuelva
 	// ErrReused: la revocación de la familia debe quedar guardada.
 	InTx(ctx context.Context, fn func(Tx) error) error
@@ -122,6 +125,8 @@ func (m *Manager) Rotate(ctx context.Context, raw string) (Grant, error) {
 		if t.UsedAt != nil {
 			// Alguien ya lo rotó: o el cliente legítimo o un atacante tiene
 			// una copia. No hay forma de saber quién, así que se cierra todo.
+			// Se devuelve de quién era la sesión para registrar el evento.
+			g = Grant{FamilyID: t.FamilyID, UserID: t.UserID, TenantID: t.TenantID}
 			if err := tx.RevokeFamily(ctx, t.FamilyID, now); err != nil {
 				return err
 			}
@@ -146,6 +151,12 @@ func (m *Manager) Revoke(ctx context.Context, raw string) error {
 		return nil
 	}
 	return m.store.RevokeByHash(ctx, hash, m.now())
+}
+
+// RevokeUser cierra las sesiones de un usuario excepto exceptFamily (la
+// actual, para que quien cambia su contraseña no se quede fuera).
+func (m *Manager) RevokeUser(ctx context.Context, userID, exceptFamily string) (int64, error) {
+	return m.store.RevokeUser(ctx, userID, exceptFamily, m.now())
 }
 
 // Active indica si la sesión (familia) sigue abierta. Lo usa el middleware de

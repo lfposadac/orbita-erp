@@ -25,6 +25,7 @@ export const pages = {
   assistant: lazyWithPreload(() => import('../features/assistant/AssistantPage')),
   settings: lazyWithPreload(() => import('../features/settings/SettingsPage')),
   author: lazyWithPreload(() => import('../features/author/AuthorPage')),
+  legal: lazyWithPreload(() => import('../features/legal/LegalPage')),
 }
 
 /** Ruta del menú → componente a precargar. */

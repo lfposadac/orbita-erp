@@ -1,0 +1,13 @@
+# Configuración de gitleaks (detección de secretos en el código).
+# Usa las reglas por defecto y excluye archivos que contienen falsos positivos
+# conocidos: la lista de contraseñas comunes que la API rechaza y los lockfiles.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Datos públicos o generados, no secretos"
+paths = [
+  '''backend/internal/platform/auth/common_passwords\.txt''',
+  '''(^|/)package-lock\.json$''',
+  '''(^|/)go\.sum$''',
+]

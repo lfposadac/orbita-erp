@@ -30,6 +30,12 @@ func (s *PGStore) RevokeByHash(ctx context.Context, hash []byte, at time.Time) e
 	return err
 }
 
+func (s *PGStore) RevokeUser(ctx context.Context, userID, exceptFamily string, at time.Time) (int64, error) {
+	tag, err := s.db.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=$3
+		WHERE user_id=$1 AND revoked_at IS NULL AND ($2 = '' OR family_id <> $2::uuid)`, userID, exceptFamily, at)
+	return tag.RowsAffected(), err
+}
+
 func (s *PGStore) FamilyActive(ctx context.Context, familyID string, at time.Time) (bool, error) {
 	var ok bool
 	err := s.db.QueryRow(ctx, `SELECT EXISTS(

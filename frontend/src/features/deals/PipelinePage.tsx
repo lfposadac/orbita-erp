@@ -60,7 +60,7 @@ export default function PipelinePage() {
 
   return (
     <>
-      <PageHead title={t('Pipeline')} subtitle={t('{amount} en negocios abiertos. Arrastra una tarjeta para cambiarla de etapa.', { amount: moneyShort(openTotal) })}>
+      <PageHead title={t('Pipeline')} subtitle={t('{amount} en negocios abiertos. Arrastra una tarjeta o usa su selector para cambiarla de etapa.', { amount: moneyShort(openTotal) })}>
         {can.write && (
           <button className="btn primary" onClick={() => setEditing('new')}>
             <IconPlus width={16} aria-hidden="true" /> {t('Nuevo negocio')}
@@ -100,7 +100,6 @@ export default function PipelinePage() {
                   key={d.id}
                   className="card"
                   draggable={can.write}
-                  aria-grabbed={dragId === d.id}
                   onDragStart={() => setDragId(d.id)}
                   onDragEnd={() => setDragId(null)}
                   onDoubleClick={() => can.write && setEditing(d)}
@@ -117,6 +116,22 @@ export default function PipelinePage() {
                     <strong style={{ color: 'var(--text)' }}>{moneyShort(d.value)}</strong>
                     <span>{s.is_won || s.is_lost ? dateShort(d.closed_at) : dateShort(d.expected_close)}</span>
                   </div>
+                  {can.write && (
+                    // Alternativa al arrastre para teclado, lectores de pantalla y
+                    // un solo dedo (WCAG 2.1.1 y 2.5.7).
+                    <select
+                      className="input stage-select"
+                      value={d.stage_id}
+                      aria-label={t('Etapa de {title}', { title: d.title })}
+                      onChange={(e) => move.mutate({ id: d.id, stage_id: e.target.value })}
+                    >
+                      {stages.data?.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {stageLabel(st.name)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </article>
               ))}
               {items.length > COLUMN_PREVIEW && (

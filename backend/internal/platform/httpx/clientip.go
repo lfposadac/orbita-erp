@@ -8,6 +8,7 @@ import (
 )
 
 type ipKey struct{}
+type uaKey struct{}
 
 // ClientIP guarda en el contexto la IP real del cliente.
 //
@@ -30,7 +31,10 @@ func ClientIP(trustProxy bool) func(http.Handler) http.Handler {
 					}
 				}
 			}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ipKey{}, ip)))
+			ctx := context.WithValue(r.Context(), ipKey{}, ip)
+			// El user agent queda para la bitácora de seguridad, recortado.
+			ctx = context.WithValue(ctx, uaKey{}, Trim(r.UserAgent(), 300))
+			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }
@@ -43,9 +47,24 @@ func IP(r *http.Request) string {
 	return remoteIP(r.RemoteAddr)
 }
 
+// origin devuelve IP y user agent guardados en el contexto (o nil para SQL).
+func origin(ctx context.Context) (ip, ua any) {
+	if v, ok := ctx.Value(ipKey{}).(string); ok && net.ParseIP(v) != nil {
+		ip = v
+	}
+	if v, ok := ctx.Value(uaKey{}).(string); ok && v != "" {
+		ua = v
+	}
+	return ip, ua
+}
+
 func remoteIP(addr string) string {
 	if host, _, err := net.SplitHostPort(addr); err == nil {
 		return host
 	}
 	return addr
 }
+
+// Origin expone IP y user agent de la petición para guardarlos como evidencia
+// (consentimientos, eventos de seguridad). nil cuando no hay dato válido.
+func Origin(ctx context.Context) (ip, ua any) { return origin(ctx) }

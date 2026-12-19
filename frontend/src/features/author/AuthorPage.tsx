@@ -3,6 +3,7 @@ import { useAuth } from '../../lib/auth'
 import { author } from '../../lib/author'
 import { ExternalLink } from '../../components/ui'
 import { Logo } from '../../components/icons'
+import { LegalLinks } from '../../components/LegalLinks'
 import { t } from '../../i18n'
 import { LangSwitch } from '../../i18n/react'
 
@@ -11,7 +12,7 @@ const highlights = () => [
   [t('Multiempresa'), t('Aislamiento por tenant y pruebas que intentan cruzar datos entre empresas.')],
   [t('Concurrencia'), t('Inventario sin sobreventa: bloqueos de fila, probado con pedidos simultáneos.')],
   [t('Seguridad'), t('Access y refresh tokens con rotación, rate limiting resistente a IP falsificadas, bloqueo por cuenta y CSP.')],
-  [t('IA'), t('Asistente agnóstico de proveedor (Ollama, OpenAI, Groq) con herramientas de solo lectura.')],
+  [t('IA'), t('Asistente compatible con cualquier API tipo OpenAI (Ollama, OpenAI, Groq…), con herramientas de solo lectura.')],
   [t('Frontend'), t('React 19 + TypeScript en web y React Native con Expo en móvil.')],
   [t('Calidad'), t('CI con pruebas de integración, gosec, govulncheck, Docker distroless y ADRs.')],
 ]
@@ -84,6 +85,7 @@ export default function AuthorPage() {
           {t('Ver la versión móvil (Expo)')}
         </a>
       </div>
+      <LegalLinks />
     </div>
   )
 }

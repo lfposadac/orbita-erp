@@ -9,4 +9,13 @@ export const author = {
   linkedin: 'https://www.linkedin.com/in/luis-fernando-posada-cano-202657168/',
   github: 'https://github.com/lfposadac',
   repo: 'https://github.com/lfposadac/orbita-erp',
+  // Datos del responsable del tratamiento para los documentos legales
+  // (Decreto 1074 de 2015, art. 2.2.2.25.3.1). Dirección y teléfono son
+  // obligatorios en la política de datos: mientras estén vacíos, la página
+  // muestra «Pendiente de publicación» (ver docs/compliance/legal-privacy-audit.md).
+  legal: {
+    domicile: 'Medellín, Antioquia, Colombia',
+    address: '',
+    phone: '',
+  },
 } as const

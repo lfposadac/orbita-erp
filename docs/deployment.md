@@ -54,15 +54,23 @@ Y publica `web` solo en localhost: `WEB_PORT=127.0.0.1:8080`.
 
 ## Respaldos
 
-```bash
-# respaldo comprimido con fecha
-docker compose exec -T db pg_dump -U orbita -Fc orbita > orbita-$(date +%F).dump
+`scripts/backup/` trae dos scripts probados:
 
-# restaurar en una base vacía
-docker compose exec -T db pg_restore -U orbita -d orbita --clean --if-exists < orbita-2026-12-18.dump
+```bash
+# Clave de respaldos (una vez; guárdala en el gestor de secretos y en un segundo lugar)
+openssl rand -base64 48 > /etc/orbita/backup.key && chmod 400 /etc/orbita/backup.key
+
+# Respaldo cifrado (AES-256), con suma SHA-256 y retención de 30 días. Prográmalo con cron.
+BACKUP_DIR=/srv/orbita/backups BACKUP_KEY_FILE=/etc/orbita/backup.key \
+  DUMP_CMD="docker compose exec -T db pg_dump -U orbita --format=custom --no-owner orbita" \
+  scripts/backup/backup.sh
+
+# Prueba de restauración en una base temporal (no toca la de producción)
+BACKUP_KEY_FILE=/etc/orbita/backup.key ADMIN_URL=postgres://postgres:...@localhost:5432/postgres \
+  scripts/backup/restore-test.sh /srv/orbita/backups/orbita-<fecha>.dump.enc
 ```
 
-Prográmalo con cron y copia los archivos fuera del servidor (S3, Backblaze, otro equipo). Un respaldo que nunca se ha restaurado no es un respaldo: pruébalo.
+Copia los archivos fuera del servidor (S3, Backblaze, otro equipo). Un respaldo que nunca se ha restaurado no es un respaldo: la [política de respaldos](compliance/policies/backup-recovery.md) propone RPO de 24 h, RTO de 4 h y una prueba mensual.
 
 ## Actualizar
 
@@ -78,14 +86,25 @@ Las migraciones nuevas se aplican al arrancar, cada una en su transacción. Haz 
 - `GET /api/health` devuelve `200` si la API y la base responden; Docker lo usa como healthcheck.
 - La API escribe logs JSON estructurados en stdout (`docker compose logs -f api`), listos para Loki, CloudWatch o similar.
 
+## Variables de seguridad
+
+| Variable | Obligatoria | Para qué |
+| --- | --- | --- |
+| `JWT_SECRET` | Sí | Firma de access tokens (32+ caracteres) |
+| `DATA_ENCRYPTION_KEY` | En producción | Cifra los secretos de MFA (AES-256-GCM). Distinta de `JWT_SECRET`. Fuera de producción se deriva de `JWT_SECRET` |
+| `APP_ENV` | Recomendada | `production` valida la configuración al arrancar |
+| `AUDIT_RETENTION_DAYS` | No | Retención de la bitácora (730 por defecto; 0 = sin purga) |
+
 ## Lista de verificación para producción
 
-- [ ] `JWT_SECRET` y `POSTGRES_PASSWORD` únicos y fuertes, fuera del repositorio
+La lista completa, con contenedores, cabeceras, datos, monitoreo y GitHub, está en [compliance/deployment-hardening.md](compliance/deployment-hardening.md). Lo mínimo:
+
+- [ ] `APP_ENV=production` y secretos únicos (`JWT_SECRET`, `DATA_ENCRYPTION_KEY`, `POSTGRES_PASSWORD`) fuera del repositorio
 - [ ] HTTPS con HSTS
 - [ ] `ALLOW_SIGNUP=false` si es para una sola empresa
-- [ ] Puerto de PostgreSQL no publicado (el `compose.yaml` no lo publica)
-- [ ] Respaldos automáticos probados
-- [ ] Usuario demo eliminado o sin seed en producción
+- [ ] Respaldos automáticos cifrados y probados
+- [ ] MFA exigida a dueños y administradores
+- [ ] Dirección y teléfono del responsable completos en los documentos legales
 - [ ] Revisar [limitaciones de seguridad conocidas](security.md#limitaciones-conocidas-y-hoja-de-ruta)
 
 ## Demo pública: Render + GitHub Pages

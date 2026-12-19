@@ -14,7 +14,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"orbita/internal/demo"
+	"orbita/internal/modules/identity"
 	"orbita/internal/platform/config"
 	"orbita/internal/platform/database"
 	"orbita/internal/platform/session"
@@ -49,12 +52,20 @@ func run(log *slog.Logger) error {
 	if err := database.Migrate(ctx, pool); err != nil {
 		return err
 	}
-	// Limpia refresh tokens vencidos o revocados hace más de un día.
-	if n, err := session.NewPGStore(pool).Prune(ctx, time.Now()); err != nil {
-		log.Warn("no se pudieron purgar sesiones", "err", err)
-	} else if n > 0 {
-		log.Info("sesiones vencidas purgadas", "n", n)
-	}
+	// Retención: sesiones vencidas y bitácora antigua, al arrancar y cada 6 h.
+	purge(ctx, pool, cfg.AuditRetentionDays, log)
+	go func() {
+		t := time.NewTicker(6 * time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				purge(ctx, pool, cfg.AuditRetentionDays, log)
+			}
+		}
+	}()
 
 	if cfg.DemoMode {
 		// El seed se registra por la API, así que usa una copia de la config con
@@ -116,4 +127,19 @@ func healthcheck() int {
 		return 1
 	}
 	return 0
+}
+
+// purge aplica la política de retención (docs/compliance/data-inventory.md).
+func purge(ctx context.Context, pool *pgxpool.Pool, auditDays int, log *slog.Logger) {
+	now := time.Now()
+	if n, err := session.NewPGStore(pool).Prune(ctx, now); err != nil {
+		log.Warn("no se pudieron purgar sesiones", "err", err)
+	} else if n > 0 {
+		log.Info("sesiones vencidas purgadas", "n", n)
+	}
+	if n, err := identity.PurgeAudit(ctx, pool, auditDays, now); err != nil {
+		log.Warn("no se pudo purgar la bitácora", "err", err)
+	} else if n > 0 {
+		log.Info("eventos de bitácora purgados por retención", "n", n, "dias", auditDays)
+	}
 }

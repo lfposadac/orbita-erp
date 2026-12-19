@@ -51,7 +51,7 @@ func setup(t *testing.T, mutate ...func(*config.Config)) *env {
 		t.Fatal(err)
 	}
 	cfg := config.Config{
-		JWTSecret: []byte(strings.Repeat("k", 40)), AccessTTL: 15 * time.Minute, RefreshTTL: time.Hour, SessionMax: 24 * time.Hour, AllowSignup: true,
+		JWTSecret: []byte(strings.Repeat("k", 40)), DataKey: []byte(strings.Repeat("d", 40)), AccessTTL: 15 * time.Minute, RefreshTTL: time.Hour, SessionMax: 24 * time.Hour, AllowSignup: true,
 		CORSOrigins: []string{"http://localhost:5173"}, AITimeout: 10 * time.Second,
 	}
 	for _, m := range mutate {
@@ -110,6 +110,7 @@ func (e *env) newTenant() string {
 	r := e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{
 		"company": fmt.Sprintf("Empresa %d", n), "name": "Dueño",
 		"email": fmt.Sprintf("owner%d-%d@test.dev", n, time.Now().UnixNano()), "password": "clave-segura-123",
+		"accept_terms": true, "accept_privacy": true,
 	}), http.StatusCreated)
 	return r.obj()["access_token"].(string)
 }
@@ -127,9 +128,9 @@ func (e *env) product(token, sku string, price, stock float64) string {
 func TestSignupLoginAndMe(t *testing.T) {
 	e := setup(t)
 	email := fmt.Sprintf("ana%d@test.dev", time.Now().UnixNano())
-	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "ACME", "name": "Ana", "email": email, "password": "corta"}), 400)
-	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "ACME", "name": "Ana", "email": email, "password": "clave-segura-123"}), 201)
-	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "Otra", "name": "Ana", "email": strings.ToUpper(email), "password": "clave-segura-123"}), 409)
+	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "ACME", "name": "Ana", "email": email, "password": "corta", "accept_terms": true, "accept_privacy": true}), 400)
+	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "ACME", "name": "Ana", "email": email, "password": "clave-segura-123", "accept_terms": true, "accept_privacy": true}), 201)
+	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "Otra", "name": "Ana", "email": strings.ToUpper(email), "password": "clave-segura-123", "accept_terms": true, "accept_privacy": true}), 409)
 
 	e.expect(e.do("POST", "/api/auth/login", "", map[string]any{"email": email, "password": "incorrecta-123"}), 401)
 	tok := e.expect(e.do("POST", "/api/auth/login", "", map[string]any{"email": email, "password": "clave-segura-123"}), 200).obj()["access_token"].(string)
@@ -400,7 +401,7 @@ func TestClientIPBehindTrustedProxyUsesRightmostForwardedFor(t *testing.T) {
 func TestLoginFailuresAreLimitedPerAccount(t *testing.T) {
 	e := setup(t)
 	email := fmt.Sprintf("victima%d@test.dev", time.Now().UnixNano())
-	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "V", "name": "V", "email": email, "password": "clave-segura-123"}), 201)
+	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "V", "name": "V", "email": email, "password": "clave-segura-123", "accept_terms": true, "accept_privacy": true}), 201)
 	got429 := false
 	for i := 0; i < 25; i++ {
 		// e.do usa una IP distinta en cada petición
@@ -449,7 +450,7 @@ func (e *env) login(email string) map[string]any {
 func TestRefreshRotatesAndDetectsReuse(t *testing.T) {
 	e := setup(t)
 	email := fmt.Sprintf("rot%d@test.dev", time.Now().UnixNano())
-	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "Rota", "name": "Ana", "email": email, "password": "clave-segura-123"}), 201)
+	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "Rota", "name": "Ana", "email": email, "password": "clave-segura-123", "accept_terms": true, "accept_privacy": true}), 201)
 	first := e.login(email)
 	r1 := first["refresh_token"].(string)
 	if first["token_type"] != "Bearer" || first["expires_at"] == nil || len(r1) != 43 {
@@ -476,7 +477,7 @@ func TestRefreshRotatesAndDetectsReuse(t *testing.T) {
 func TestLogoutRevokesAccessAndRefresh(t *testing.T) {
 	e := setup(t)
 	email := fmt.Sprintf("out%d@test.dev", time.Now().UnixNano())
-	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "Sale", "name": "Ana", "email": email, "password": "clave-segura-123"}), 201)
+	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "Sale", "name": "Ana", "email": email, "password": "clave-segura-123", "accept_terms": true, "accept_privacy": true}), 201)
 	s := e.login(email)
 	access, refresh := s["access_token"].(string), s["refresh_token"].(string)
 	e.expect(e.do("GET", "/api/me", access, nil), 200)
