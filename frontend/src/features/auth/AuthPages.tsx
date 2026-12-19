@@ -11,9 +11,9 @@ import { LangSwitch } from '../../i18n/react'
 function Side() {
   return (
     <aside className="auth-side">
-      <div className="brand" style={{ padding: 0 }}>
+      <Link to="/" className="brand" style={{ padding: 0 }} aria-label={t('Órbita, ir al inicio')}>
         <Logo /> <span translate="no">Órbita</span>
-      </div>
+      </Link>
       <div className="stack" style={{ gap: 22 }}>
         <h1>
           {t('Vende, factura y cobra')} <em>{t('sin perder el hilo.')}</em>

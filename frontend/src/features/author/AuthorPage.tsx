@@ -22,7 +22,7 @@ export default function AuthorPage() {
   return (
     <div className="author">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <Link to="/" className="brand" style={{ padding: 0 }}>
+        <Link to="/" className="brand" style={{ padding: 0 }} aria-label={t('Órbita, ir al inicio')}>
           <Logo /> <span translate="no">Órbita</span>
         </Link>
         <LangSwitch />

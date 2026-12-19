@@ -9,6 +9,7 @@ import { c } from '@/lib/theme'
 import { t } from '@/i18n'
 import { I18nProvider } from '@/i18n/react'
 import { BackButton } from '@/components/BackButton'
+import { HomeButton } from '@/components/HomeButton'
 
 // En la web, la app no se deja incrustar en iframes ajenos (clickjacking).
 // GitHub Pages no permite enviar X-Frame-Options, así que se hace aquí. La demo
@@ -45,11 +46,11 @@ export default function RootLayout() {
           >
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen name="login" options={{ headerShown: false }} />
-            <Stack.Screen name="autor" options={{ title: t('Autor'), headerLeft: () => <BackButton fallback="/" /> }} />
-            <Stack.Screen name="contacto/[id]" options={{ title: t('Contacto'), headerLeft: () => <BackButton fallback="/contactos" /> }} />
-            <Stack.Screen name="documento/[id]" options={{ title: t('Documento'), headerLeft: () => <BackButton fallback="/ventas" /> }} />
-            <Stack.Screen name="productos" options={{ title: t('Productos'), headerLeft: () => <BackButton fallback="/mas" /> }} />
-            <Stack.Screen name="asistente" options={{ title: t('Asistente'), headerLeft: () => <BackButton fallback="/mas" /> }} />
+            <Stack.Screen name="autor" options={{ title: t('Autor'), headerLeft: () => <BackButton fallback="/" />, headerRight: () => <HomeButton /> }} />
+            <Stack.Screen name="contacto/[id]" options={{ title: t('Contacto'), headerLeft: () => <BackButton fallback="/contactos" />, headerRight: () => <HomeButton /> }} />
+            <Stack.Screen name="documento/[id]" options={{ title: t('Documento'), headerLeft: () => <BackButton fallback="/ventas" />, headerRight: () => <HomeButton /> }} />
+            <Stack.Screen name="productos" options={{ title: t('Productos'), headerLeft: () => <BackButton fallback="/mas" />, headerRight: () => <HomeButton /> }} />
+            <Stack.Screen name="asistente" options={{ title: t('Asistente'), headerLeft: () => <BackButton fallback="/mas" />, headerRight: () => <HomeButton /> }} />
           </Stack>
           </I18nProvider>
         </AuthProvider>

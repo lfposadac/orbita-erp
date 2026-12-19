@@ -51,6 +51,7 @@ La app replica la misma separación (`src/i18n`, `src/lib`, `src/components`) co
 - **Selectores en lugar de paneles apilados:** los pendientes del tablero (vencidas, stock, actividades), el historial de la ficha de contacto y las secciones de Ajustes son pestañas.
 - **Columnas del pipeline** muestran 4 tarjetas y se despliegan con «Ver N más».
 - **Volver:** las pantallas de detalle tienen un botón que regresa a la pantalla anterior (conservando filtros y página) o, si se entró por un enlace directo, a la lista de la sección.
+- **Logo = inicio:** el logo de Órbita lleva al tablero desde cualquier pantalla (menú lateral en la web; cabecera de la app, a la izquierda en las pestañas y a la derecha en las pantallas de detalle).
 
 ## Internacionalización
 

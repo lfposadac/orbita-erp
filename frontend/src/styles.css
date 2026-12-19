@@ -86,6 +86,9 @@ a:hover { color: #f9a8d4; text-decoration: underline; text-underline-offset: 3px
   position: sticky; top: 0; height: 100vh;
 }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-family: var(--font-display); font-weight: 700; font-size: 1.2rem; padding: 0 8px; }
+a.brand { text-decoration: none; margin: -4px 0; padding-top: 4px; padding-bottom: 4px; }
+a.brand:hover span { color: var(--violet); }
+a.brand:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
 .brand small { display: block; color: var(--muted); font-family: var(--font-ui); font-weight: 400; font-size: 0.78rem; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .search-trigger {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px;

@@ -467,4 +467,5 @@ export const en: Record<string, string> = {
   'Historial': 'Stock history',
   'Documento de identidad': 'ID number',
   'Access y refresh tokens con rotación, rate limiting resistente a IP falsificadas, bloqueo por cuenta y CSP.': 'Rotating access and refresh tokens, rate limiting that resists spoofed IPs, per-account lockout and CSP.',
+  'Órbita, ir al inicio': 'Órbita, go to home',
 }

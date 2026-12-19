@@ -1,6 +1,7 @@
 import { Redirect, Tabs } from 'expo-router'
 import { useAuth } from '@/lib/auth'
 import { t } from '@/i18n'
+import { HomeButton } from '@/components/HomeButton'
 import { c } from '@/lib/theme'
 import { Loading } from '@/components/ui'
 import { IconDoc, IconHome, IconMore, IconPipeline, IconUsers } from '@/components/icons'
@@ -15,6 +16,7 @@ export default function TabsLayout() {
         headerStyle: { backgroundColor: c.brandStrong },
         headerTintColor: '#fff',
         headerTitleStyle: { fontWeight: '700' },
+        headerLeft: () => <HomeButton />,
         headerShadowVisible: false,
         tabBarActiveTintColor: c.pink,
         tabBarInactiveTintColor: c.muted,
