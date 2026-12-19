@@ -91,7 +91,7 @@ jobs:
           go-version-file: backend/go.mod
           cache: false
       - name: gitleaks
-        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir . --config .gitleaks.toml --redact --no-banner
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir . --config .gitleaks.toml --redact --no-banner --verbose
 
   # Revisión de dependencias nuevas en cada PR (licencias y vulnerabilidades conocidas).
   dependency-review:
