@@ -63,7 +63,7 @@ jobs:
           rm -rf ../frontend/dist/app
           cp -r dist ../frontend/dist/app
 
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: frontend/dist
 
