@@ -1,6 +1,6 @@
 # Configuración de gitleaks (detección de secretos en el código).
-# Usa las reglas por defecto y excluye archivos que contienen falsos positivos
-# conocidos: la lista de contraseñas comunes que la API rechaza y los lockfiles.
+# Usa las reglas por defecto y excluye falsos positivos conocidos y revisados
+# (19 de diciembre de 2026): ninguno es un secreto real.
 [extend]
 useDefault = true
 
@@ -10,4 +10,13 @@ paths = [
   '''backend/internal/platform/auth/common_passwords\.txt''',
   '''(^|/)package-lock\.json$''',
   '''(^|/)go\.sum$''',
+  # Ejemplos de lo que NO se debe hacer en la documentación de skills de terceros.
+  '''^\.claude/skills/[^/]+/references/.*\.md$''',
+]
+
+[[allowlists]]
+description = "Contraseñas ficticias de las pruebas de integración"
+regexes = [
+  '''^clave-segura-123$''',
+  '''^incorrecta-123$''',
 ]
