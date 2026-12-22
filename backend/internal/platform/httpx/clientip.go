@@ -19,11 +19,18 @@ type uaKey struct{}
 // Con trustProxy (la API detrás de nginx o del balanceador de Render) se usa la
 // ÚLTIMA entrada de X-Forwarded-For: la agrega nuestro proxy con la IP que vio.
 // Las anteriores pueden venir falsificadas por el cliente.
-func ClientIP(trustProxy bool) func(http.Handler) http.Handler {
+//
+// header, si no está vacío, nombra un encabezado que pone la plataforma y el
+// cliente no puede falsificar (Render: True-Client-IP, que fija Cloudflare en
+// el borde). Tiene prioridad sobre X-Forwarded-For, porque en Render el último
+// salto de esa lista es un proxy interno (10.x) y no el visitante.
+func ClientIP(trustProxy bool, header string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ip := remoteIP(r.RemoteAddr)
-			if trustProxy {
+			if v := strings.TrimSpace(r.Header.Get(header)); header != "" && net.ParseIP(v) != nil {
+				ip = v
+			} else if trustProxy {
 				if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 					parts := strings.Split(xff, ",")
 					if last := strings.TrimSpace(parts[len(parts)-1]); net.ParseIP(last) != nil {

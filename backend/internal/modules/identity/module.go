@@ -50,6 +50,8 @@ type Handler struct {
 	box         Sealer
 	// DemoEmail protege la empresa de la demo pública contra el borrado (vacío fuera de la demo).
 	DemoEmail string
+	// VisitorKey firma la huella diaria de visitantes de la demo (ver demostats.go).
+	VisitorKey []byte
 }
 
 // maxFailuresPerAccount es alto a propósito: frena la fuerza bruta (80 intentos
@@ -77,6 +79,7 @@ func (h *Handler) SessionRoutes(r chi.Router) {
 	r.Post("/api/auth/refresh", h.refresh)
 	r.Post("/api/auth/logout", h.logout)
 	r.Post("/api/auth/mfa", h.mfaLogin)
+	r.Get("/api/demo/stats", h.demoStats)
 }
 
 func (h *Handler) Routes(r chi.Router) {

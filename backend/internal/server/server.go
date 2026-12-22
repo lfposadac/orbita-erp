@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -71,6 +72,8 @@ func (s *Server) Handler() http.Handler {
 	idn := identity.New(base, s.tokens, s.sessions, s.box, s.cfg.AllowSignup)
 	if s.cfg.DemoMode {
 		idn.DemoEmail = demoEmail
+		k := sha256.Sum256(append([]byte("orbita/visits/v1:"), s.cfg.DataKey...))
+		idn.VisitorKey = k[:]
 	}
 	rep := reports.New(base)
 	modules := []Module{
@@ -83,7 +86,7 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, httpx.ClientIP(s.cfg.TrustProxy), middleware.Recoverer, httpx.Language)
+	r.Use(middleware.RequestID, httpx.ClientIP(s.cfg.TrustProxy, s.cfg.ClientIPHeader), middleware.Recoverer, httpx.Language)
 	r.Use(httpx.SecurityHeaders, httpx.CORS(s.cfg.CORSOrigins), httpx.MaxBody(1<<20))
 
 	r.Get("/api/health", s.health)

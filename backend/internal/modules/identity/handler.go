@@ -202,6 +202,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.SecurityEvent(r.Context(), tenantID, id, "login_success", map[string]any{"mfa": false})
+	h.countDemoVisit(r.Context(), req.Email)
 	h.respondAuth(w, r, id, tenantID, http.StatusOK)
 }
 

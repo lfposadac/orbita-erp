@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -203,4 +204,79 @@ func TestAuditRetentionPurgesOnlyOldEvents(t *testing.T) {
 	if _, err := e.pool.Exec(ctx, `DELETE FROM audit_log`); err == nil {
 		t.Fatal("DELETE directo debe seguir bloqueado")
 	}
+}
+
+func (e *env) loginFrom(email, password, header, ip string) int {
+	var buf bytes.Buffer
+	_ = json.NewEncoder(&buf).Encode(map[string]string{"email": email, "password": password})
+	req := httptest.NewRequest("POST", "/api/auth/login", &buf)
+	req.RemoteAddr = "10.29.114.118:5555" // proxy interno, como en Render
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", ip+", 10.29.114.118")
+	if header != "" {
+		req.Header.Set(header, ip)
+	}
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	return rec.Code
+}
+
+// En Render la IP real llega en True-Client-IP (la fija Cloudflare); sin esto
+// todos los visitantes se registraban con la IP del proxy interno.
+func TestClientIPHeaderFromPlatformIsUsed(t *testing.T) {
+	e := setup(t, func(c *config.Config) { c.TrustProxy = true; c.ClientIPHeader = "True-Client-IP" })
+	email, _ := e.signupUser()
+	if code := e.loginFrom(email, pw, "True-Client-IP", "203.0.113.50"); code != 200 {
+		t.Fatalf("login: %d", code)
+	}
+	var ip string
+	if err := e.pool.QueryRow(context.Background(), `SELECT host(a.ip) FROM audit_log a JOIN users u ON u.id=a.user_id
+		WHERE lower(u.email)=$1 AND a.action='login_success' ORDER BY a.created_at DESC LIMIT 1`, email).Scan(&ip); err != nil {
+		t.Fatal(err)
+	}
+	if ip != "203.0.113.50" {
+		t.Fatalf("debía registrarse la IP del visitante, quedó %s", ip)
+	}
+}
+
+func TestDemoVisitsAreCountedAnonymously(t *testing.T) {
+	e := setup(t, func(c *config.Config) { c.DemoMode = true; c.ClientIPHeader = "True-Client-IP" })
+	ctx := context.Background()
+	purge := func() {
+		_, _ = e.pool.Exec(ctx, `BEGIN; SET LOCAL orbita.audit_purge='on'; DELETE FROM tenants WHERE id IN (SELECT tenant_id FROM users WHERE email='demo@orbita.dev'); COMMIT;`)
+		_, _ = e.pool.Exec(ctx, `DELETE FROM demo_visits; DELETE FROM demo_visitors`)
+	}
+	purge()
+	t.Cleanup(purge)
+	e.expect(e.do("POST", "/api/auth/signup", "", map[string]any{"company": "Demo", "name": "Demo", "email": "demo@orbita.dev",
+		"password": "tornillo-azul-77", "accept_terms": true, "accept_privacy": true}), 201)
+	other, _ := e.signupUser()
+
+	for _, ip := range []string{"203.0.113.1", "203.0.113.1", "203.0.113.2"} {
+		if code := e.loginFrom("demo@orbita.dev", "tornillo-azul-77", "True-Client-IP", ip); code != 200 {
+			t.Fatalf("login demo: %d", code)
+		}
+	}
+	e.loginFrom(other, pw, "True-Client-IP", "203.0.113.3")                           // otra cuenta: no cuenta
+	e.loginFrom("demo@orbita.dev", "incorrecta-123", "True-Client-IP", "203.0.113.4") // fallido: no cuenta
+
+	stats := e.expect(e.do("GET", "/api/demo/stats", "", nil), 200).obj() // público
+	days := stats["days"].([]any)
+	if len(days) != 1 {
+		t.Fatalf("un solo día con visitas: %v", stats)
+	}
+	d := days[0].(map[string]any)
+	if d["logins"] != float64(3) || d["visitors"] != float64(2) {
+		t.Fatalf("3 entradas de 2 personas, obtuve %v", d)
+	}
+	var raw int
+	_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM demo_visitors WHERE position('203.0.113'::bytea in visitor) > 0`).Scan(&raw)
+	if raw != 0 {
+		t.Fatal("la huella no debe contener la IP")
+	}
+}
+
+func TestDemoStatsOnlyInDemoMode(t *testing.T) {
+	e := setup(t)
+	e.expect(e.do("GET", "/api/demo/stats", "", nil), 404)
 }

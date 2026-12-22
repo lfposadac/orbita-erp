@@ -5,6 +5,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 ## [Sin publicar]
 
 ### Agregado
+- Conteo anónimo de uso de la demo (`GET /api/demo/stats`): entradas y visitantes distintos por día, sin cookies ni IPs guardadas, que sobrevive a los reinicios. Migración `006`.
 - **Endurecimiento SOC 2 / ISO 27001 / ISO 27002** ([compliance/](docs/compliance/README.md)): declaración de aplicabilidad de los 93 controles, mapeo SOC 2, registro de riesgos, plantillas de políticas y lista de endurecimiento del despliegue.
 - **Verificación en dos pasos (TOTP)** con códigos de recuperación, política de la empresa para exigirla a dueños y administradores y secretos cifrados con AES-256-GCM (`DATA_ENCRYPTION_KEY`) ([ADR 0010](docs/adr/0010-mfa-totp.md)).
 - Política de contraseñas NIST SP 800-63B, cambio de contraseña y «cerrar las demás sesiones».
@@ -32,6 +33,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 - CI: job de la app móvil (lint, typecheck, export web) y acciones de GitHub actualizadas.
 
 ### Corregido
+- En Render, la bitácora y los límites por IP veían la IP del proxy interno (10.x) para todos los visitantes: un atacante podía bloquear el inicio de sesión de todos. Nuevo `CLIENT_IP_HEADER` (`True-Client-IP` en Render).
 - La bitácora guardaba nombres de contactos y correos de usuarios: como es inmutable, esos datos personales no se podían suprimir. Ahora guarda solo identificadores.
 - Afirmaciones sin respaldo en la interfaz («Sesión segura», proveedores de IA «probados») reemplazadas por descripciones verificables.
 - nginx enviaba sin cabeceras de seguridad las páginas del SPA (un `add_header` por location anulaba los heredados).

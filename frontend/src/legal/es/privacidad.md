@@ -38,7 +38,7 @@ A la demostración pública de Órbita (aplicación web, aplicación móvil y su
 
 **No** vendemos ni alquilamos datos, **no** los usamos para publicidad, **no** hacemos perfiles y **no** usamos herramientas de analítica, píxeles ni cookies de terceros. Tampoco pedimos datos sensibles: si alguna vez se te preguntaran, responder sería facultativo. Te pedimos no escribir datos sensibles (salud, origen étnico, creencias, datos de menores) en campos libres como las notas.
 
-**Demostración pública.** La cuenta de demostración es compartida y sus datos son ficticios. Se borran y se recrean cada vez que el servidor arranca. No escribas datos reales en ella.
+**Demostración pública.** La cuenta de demostración es compartida y sus datos son ficticios. Se borran y se recrean cada vez que el servidor arranca. No escribas datos reales en ella. Para saber si la demostración se usa, contamos cuántas veces se entra a ella cada día y cuántas personas distintas lo hacen. Para no contar dos veces a la misma persona usamos una huella de su IP que no permite recuperarla y que se borra al terminar el día; solo se conservan los totales, sin IPs ni cookies.
 
 **Asistente de IA.** Es opcional y lo configura cada empresa. Si tu empresa lo activa, las preguntas y los datos del negocio necesarios para responderlas se envían al proveedor de IA que ella elija. En la demostración pública está desactivado.
 

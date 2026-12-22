@@ -18,6 +18,15 @@ Registro de actividades de tratamiento (RGPD art. 30; base para el Registro Naci
 
 **Datos que no se recolectan:** documento de identidad, teléfono, dirección, fecha de nacimiento, ubicación, datos sensibles, analítica de uso, huella del dispositivo.
 
+## Demo pública: conteo de uso
+
+| Dato | Tabla | Finalidad | Retención | Protección |
+| --- | --- | --- | --- | --- |
+| Inicios de sesión y visitantes distintos por día | `demo_visits` | Saber si la demo se usa | 365 días | Solo totales |
+| Huella del visitante (HMAC-SHA256 de fecha + IP con clave del servidor) | `demo_visitors` | No contar dos veces a la misma persona el mismo día | Se borra al cambiar de día | Irreversible sin la clave; no guarda la IP |
+
+Consulta pública de los totales: `GET /api/demo/stats` (solo con `DEMO_MODE`).
+
 ## Órbita como encargado: datos que registra cada empresa
 
 | Dato | Tabla | Titulares | Observación |

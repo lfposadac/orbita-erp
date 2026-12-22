@@ -38,7 +38,7 @@ This policy covers the public Órbita demo (web app, mobile app and API) and any
 
 We do **not** sell or rent data, use it for advertising or build profiles, and we do **not** use analytics, pixels or third-party cookies. We don't ask for sensitive data either: if you were ever asked, answering would be optional. Please don't type sensitive data (health, ethnic origin, beliefs, data about children) into free-text fields such as notes.
 
-**Public demo.** The demo account is shared and its data is fictitious. It is deleted and recreated every time the server starts. Don't enter real data in it.
+**Public demo.** The demo account is shared and its data is fictitious. It is deleted and recreated every time the server starts. Don't enter real data in it. To know whether the demo is being used, we count how many times it is opened each day and by how many different people. To avoid counting the same person twice we use a fingerprint of their IP that can't be reversed and is deleted at the end of the day; only the totals are kept, without IPs or cookies.
 
 **AI assistant.** It is optional and each company configures it. If your company turns it on, questions and the business data needed to answer them are sent to the AI provider it chooses. It is off in the public demo.
 
