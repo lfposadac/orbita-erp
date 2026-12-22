@@ -24,7 +24,8 @@
     "@types/react": "~19.3.0",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~58.0.4",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
   },
   "scripts": {
     "start": "expo start",
@@ -34,7 +35,8 @@
     "lint": "expo lint && npm run i18n:check",
     "typecheck": "tsc --noEmit",
     "export:web": "expo export -p web && node scripts/harden-web.mjs && cp dist/index.html dist/404.html",
-    "i18n:check": "node scripts/i18n-check.mjs src src/i18n/en.ts"
+    "i18n:check": "node scripts/i18n-check.mjs src src/i18n/en.ts",
+    "test": "vitest run"
   },
   "private": true
 }
