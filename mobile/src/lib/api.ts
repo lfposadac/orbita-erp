@@ -3,6 +3,7 @@
 // corto en memoria, renovación automática (una sola a la vez) y errores en el
 // idioma de la interfaz.
 import { createApiClient } from '@orbita/api-client'
+import { fetch as expoFetch } from 'expo/fetch'
 import { getLang, t } from '@/i18n'
 import { tokenStore } from './storage'
 
@@ -24,4 +25,7 @@ export const api = createApiClient({
     httpError: (status) => t('Error {status}', { status }),
   },
   timeoutMs: 90_000,
+  // El fetch global de React Native no entrega el cuerpo por partes; el de
+  // expo/fetch sí: lo necesita la respuesta en streaming del asistente.
+  streamFetch: expoFetch as unknown as typeof fetch,
 })
