@@ -839,6 +839,31 @@ paths:
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
 
+  /ai/chat/stream:
+    post:
+      tags: [asistente]
+      operationId: aiChatStream
+      description: |
+        Igual que `/ai/chat`, pero responde con Server-Sent Events a medida que el modelo trabaja.
+        Cada evento es una línea `event:` con su nombre y una `data:` con JSON (ver los esquemas `AiStream*`):
+        `delta` (fragmento de texto), `reset` (descartar el texto parcial), `step` (herramienta usada),
+        `done` (fin con la respuesta completa) o `error` (fin con error, ya traducido).
+        Los errores anteriores al primer evento se responden como JSON con su código HTTP.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AiChatRequest" }
+      responses:
+        "200":
+          description: Flujo de eventos.
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearer:
@@ -1438,6 +1463,16 @@ components:
           type: object
           additionalProperties: true
         ok: { type: boolean }
+    AiStreamDelta:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string }
+    AiStreamError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
     AiChatResponse:
       type: object
       required: [answer, steps]

@@ -708,6 +708,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ai/chat/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Igual que `/ai/chat`, pero responde con Server-Sent Events a medida que el modelo trabaja.
+         *     Cada evento es una línea `event:` con su nombre y una `data:` con JSON (ver los esquemas `AiStream*`):
+         *     `delta` (fragmento de texto), `reset` (descartar el texto parcial), `step` (herramienta usada),
+         *     `done` (fin con la respuesta completa) o `error` (fin con error, ya traducido).
+         *     Los errores anteriores al primer evento se responden como JSON con su código HTTP.
+         */
+        post: operations["aiChatStream"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1144,6 +1167,12 @@ export interface components {
                 [key: string]: unknown;
             };
             ok: boolean;
+        };
+        AiStreamDelta: {
+            text: string;
+        };
+        AiStreamError: {
+            error: string;
         };
         AiChatResponse: {
             answer: string;
@@ -2423,6 +2452,33 @@ export interface operations {
             400: components["responses"]["Error"];
             429: components["responses"]["Error"];
             502: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    aiChatStream: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiChatRequest"];
+            };
+        };
+        responses: {
+            /** @description Flujo de eventos. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            400: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };

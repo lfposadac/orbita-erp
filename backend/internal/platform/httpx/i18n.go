@@ -133,6 +133,7 @@ var enMessages = map[string]string{ // #nosec G101 -- textos de interfaz, sin cr
 	"el último mensaje debe ser del usuario":                                       "the last message must come from the user",
 	"el proveedor de IA no devolvió respuesta":                                     "the AI provider returned an empty response",
 	"el asistente no llegó a una respuesta; intenta con una pregunta más concreta": "the assistant couldn't find an answer; try a more specific question",
+	"el asistente tardó demasiado; intenta con una pregunta más concreta":          "the assistant took too long; try a more specific question",
 	"el proveedor de IA no respondió; intenta de nuevo en un momento":              "the AI provider didn't respond; try again in a moment",
 	"el asistente no está configurado (define AI_BASE_URL y AI_MODEL)":             "the assistant is not configured (set AI_BASE_URL and AI_MODEL)",
 }

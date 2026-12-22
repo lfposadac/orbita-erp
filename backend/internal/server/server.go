@@ -180,7 +180,7 @@ func invalidateOnWrite(invalidate func(tenantID string)) func(http.Handler) http
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			next.ServeHTTP(w, r)
-			if r.Method == http.MethodGet || r.Method == http.MethodHead || r.URL.Path == "/api/ai/chat" {
+			if r.Method == http.MethodGet || r.Method == http.MethodHead || isAIChat(r) {
 				return
 			}
 			if p, ok := auth.From(r.Context()); ok {
@@ -194,12 +194,19 @@ func invalidateOnWrite(invalidate func(tenantID string)) func(http.Handler) http
 func writeGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, _ := auth.From(r.Context())
-		if r.Method != http.MethodGet && r.URL.Path != "/api/ai/chat" && !p.Role.CanWrite() {
+		if r.Method != http.MethodGet && !isAIChat(r) && !p.Role.CanWrite() {
 			httpx.Error(w, http.StatusForbidden, "tu rol es de solo lectura")
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isAIChat: preguntar al asistente es un POST que no escribe nada (sus
+// herramientas son de solo lectura). Lo puede usar el rol de solo lectura y no
+// invalida la caché del tablero.
+func isAIChat(r *http.Request) bool {
+	return r.URL.Path == "/api/ai/chat" || r.URL.Path == "/api/ai/chat/stream"
 }
 
 // demoEmail es la cuenta de la demo pública (ver internal/demo); se repite aquí

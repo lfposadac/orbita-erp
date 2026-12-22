@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 
 	"orbita/internal/llm"
@@ -177,23 +178,35 @@ func (h *Handler) aiStatus(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"enabled": true, "model": h.ai.Model()})
 }
 
-func (h *Handler) aiChat(w http.ResponseWriter, r *http.Request) {
+// chatCall es una pregunta ya validada, lista para el modelo.
+type chatCall struct {
+	msgs     []llm.Message
+	tools    []llm.Tool
+	tenantID string
+	userID   string
+	start    time.Time
+	release  func()
+}
+
+// begin valida la petición y reserva un cupo del proveedor. Si devuelve false
+// ya respondió el error (antes de cualquier streaming, con su código HTTP).
+func (h *Handler) begin(w http.ResponseWriter, r *http.Request) (*chatCall, bool) {
 	if h.ai == nil {
 		httpx.Error(w, http.StatusServiceUnavailable, "el asistente no está configurado (define AI_BASE_URL y AI_MODEL)")
-		return
+		return nil, false
 	}
 	p := httpx.Principal(r)
 	if !h.perUser.Allow(p.UserID) {
 		httpx.Error(w, http.StatusTooManyRequests, "hiciste muchas preguntas seguidas; espera unos minutos")
-		return
+		return nil, false
 	}
 	select {
 	case h.slots <- struct{}{}:
-		defer func() { <-h.slots }()
 	default:
 		httpx.Error(w, http.StatusServiceUnavailable, "el asistente está atendiendo muchas preguntas; intenta de nuevo en un momento")
-		return
+		return nil, false
 	}
+	release := func() { <-h.slots }
 	var req struct {
 		Messages []struct {
 			Role    string `json:"role"`
@@ -201,20 +214,23 @@ func (h *Handler) aiChat(w http.ResponseWriter, r *http.Request) {
 		} `json:"messages"`
 	}
 	if err := httpx.Decode(r, &req); err != nil {
+		release()
 		h.Fail(w, r, err)
-		return
+		return nil, false
 	}
 	if len(req.Messages) == 0 {
+		release()
 		httpx.Error(w, http.StatusBadRequest, "escribe una pregunta")
-		return
+		return nil, false
 	}
 	if len(req.Messages) > 20 {
 		req.Messages = req.Messages[len(req.Messages)-20:]
 	}
 	me, err := h.loadMe(r.Context(), p.UserID, p.TenantID)
 	if err != nil {
+		release()
 		h.Fail(w, r, err)
-		return
+		return nil, false
 	}
 	// El idioma de la respuesta sigue al del usuario (Accept-Language).
 	answerLang, moneyExample := "español", "$1.234.567"
@@ -244,11 +260,95 @@ Reglas:
 		msgs = append(msgs, llm.Message{Role: m.Role, Content: content})
 	}
 	if len(msgs) < 2 || msgs[len(msgs)-1].Role != "user" {
+		release()
 		httpx.Error(w, http.StatusBadRequest, "el último mensaje debe ser del usuario")
+		return nil, false
+	}
+	// El tenant de las herramientas sale de la sesión, nunca del modelo.
+	return &chatCall{
+		msgs: msgs, tools: h.safeTools(h.assistantTools(p.TenantID)),
+		tenantID: p.TenantID, userID: p.UserID, start: time.Now(), release: release,
+	}, true
+}
+
+// Resultado de una llamada para los logs (sin contenido de la conversación).
+const (
+	outcomeOK            = "ok"
+	outcomeNoAnswer      = "no_answer"
+	outcomeProviderError = "provider_error"
+	outcomeCanceled      = "canceled"
+	outcomeTimeout       = "timeout"
+)
+
+func outcome(ctx context.Context, err error) string {
+	switch {
+	case err == nil:
+		return outcomeOK
+	case ctx.Err() != nil:
+		return outcomeCanceled
+	case errors.Is(err, context.DeadlineExceeded):
+		return outcomeTimeout
+	case errors.Is(err, llm.ErrNoAnswer):
+		return outcomeNoAnswer
+	default:
+		return outcomeProviderError
+	}
+}
+
+// logCall registra cada llamada al asistente: herramientas, duración y tokens.
+// Nunca la pregunta, la respuesta ni los argumentos de las herramientas (que
+// pueden traer nombres de clientes): solo identificadores y métricas.
+func (h *Handler) logCall(r *http.Request, c *chatCall, res llm.Result, streamed bool, err error) {
+	tools := make([]string, 0, len(res.Steps))
+	for _, s := range res.Steps {
+		tools = append(tools, s.Tool)
+		h.Log.Info("ai tool",
+			"request_id", middleware.GetReqID(r.Context()),
+			"tenant", c.tenantID,
+			"tool", s.Tool,
+			"ok", s.OK,
+			"duration_ms", s.Duration.Milliseconds(),
+		)
+	}
+	attrs := []any{
+		"request_id", middleware.GetReqID(r.Context()),
+		"tenant", c.tenantID,
+		"user", c.userID,
+		"model", h.ai.Model(),
+		"streamed", streamed,
+		"outcome", outcome(r.Context(), err),
+		"duration_ms", time.Since(c.start).Milliseconds(),
+		"rounds", res.Rounds,
+		"tools", tools,
+		"prompt_tokens", res.Usage.PromptTokens,
+		"completion_tokens", res.Usage.CompletionTokens,
+		"total_tokens", res.Usage.TotalTokens,
+	}
+	if err != nil && r.Context().Err() == nil && !errors.Is(err, llm.ErrNoAnswer) {
+		// El detalle del proveedor va al log, nunca al cliente.
+		h.Log.Warn("ai chat", append(attrs, "err", err)...)
 		return
 	}
+	h.Log.Info("ai chat", attrs...)
+}
 
-	answer, steps, err := h.ai.Run(r.Context(), msgs, h.safeTools(h.assistantTools(p.TenantID)))
+func answerText(res llm.Result) string {
+	if strings.TrimSpace(res.Answer) == "" {
+		return "No obtuve una respuesta del modelo. Intenta reformular la pregunta."
+	}
+	return res.Answer
+}
+
+// aiChat responde la conversación completa en un solo JSON.
+func (h *Handler) aiChat(w http.ResponseWriter, r *http.Request) {
+	c, ok := h.begin(w, r)
+	if !ok {
+		return
+	}
+	defer c.release()
+
+	res, err := h.ai.Run(r.Context(), c.msgs, c.tools, nil)
+	h.logCall(r, c, res, false, err)
 	if err != nil {
 		switch {
 		case r.Context().Err() != nil:
@@ -256,15 +356,104 @@ Reglas:
 		case errors.Is(err, llm.ErrNoAnswer):
 			httpx.Error(w, http.StatusBadGateway, "el asistente no llegó a una respuesta; intenta con una pregunta más concreta")
 		default:
-			// El detalle (mensaje del proveedor, direcciones internas) va al log,
-			// no al cliente.
-			h.Log.Warn("ai chat", "err", err)
 			httpx.Error(w, http.StatusBadGateway, "el proveedor de IA no respondió; intenta de nuevo en un momento")
 		}
 		return
 	}
-	if strings.TrimSpace(answer) == "" {
-		answer = "No obtuve una respuesta del modelo. Intenta reformular la pregunta."
+	httpx.JSON(w, http.StatusOK, map[string]any{"answer": answerText(res), "steps": res.Steps})
+}
+
+// sseWriter escribe Server-Sent Events y vacía el búfer en cada evento.
+type sseWriter struct {
+	w    http.ResponseWriter
+	rc   *http.ResponseController
+	lang string
+	err  error // primer error de escritura: el cliente se fue
+}
+
+func (s *sseWriter) send(event string, v any) {
+	if s.err != nil {
+		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"answer": answer, "steps": steps})
+	b, err := json.Marshal(v)
+	if err != nil {
+		s.err = err
+		return
+	}
+	if _, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", event, b); err != nil {
+		s.err = err
+		return
+	}
+	s.err = s.rc.Flush()
+}
+
+// Error envía un evento de error con el mensaje traducido (los mensajes pasan
+// por la misma verificación de traducciones que httpx.Error).
+func (s *sseWriter) Error(msg string) {
+	s.send("error", map[string]string{"error": httpx.Translate(s.lang, msg)})
+}
+
+// aiChatStream responde en Server-Sent Events:
+//
+//	event: delta  data: {"text": "…"}          fragmento de la respuesta
+//	event: reset  data: {}                      descartar el texto parcial
+//	event: step   data: {"tool","args","ok"}   herramienta usada
+//	event: done   data: {"answer","steps"}     fin, con la respuesta completa
+//	event: error  data: {"error": "…"}         fin con error
+//
+// Los errores anteriores al primer evento (sin modelo, límites, validación)
+// se responden como JSON con su código HTTP, igual que /api/ai/chat.
+func (h *Handler) aiChatStream(w http.ResponseWriter, r *http.Request) {
+	c, ok := h.begin(w, r)
+	if !ok {
+		return
+	}
+	defer c.release()
+
+	rc := http.NewResponseController(w)
+	// La conversación puede durar más que el WriteTimeout general del servidor.
+	_ = rc.SetWriteDeadline(time.Now().Add(streamMaxDuration + 10*time.Second))
+	ctx, cancel := context.WithTimeout(r.Context(), streamMaxDuration)
+	defer cancel()
+
+	sseHeaders(w)
+	w.WriteHeader(http.StatusOK)
+	out := &sseWriter{w: w, rc: rc, lang: httpx.Lang(r)}
+	out.err = rc.Flush()
+
+	res, err := h.ai.Run(ctx, c.msgs, c.tools, func(e llm.Event) {
+		switch {
+		case e.Reset:
+			out.send("reset", struct{}{})
+		case e.Step != nil:
+			out.send("step", e.Step)
+		case e.Delta != "":
+			out.send("delta", map[string]string{"text": e.Delta})
+		}
+		if out.err != nil {
+			cancel() // el cliente se fue: no seguir gastando tokens
+		}
+	})
+	h.logCall(r, c, res, true, err)
+	switch {
+	case r.Context().Err() != nil || out.err != nil:
+		return
+	case errors.Is(err, context.DeadlineExceeded):
+		out.Error("el asistente tardó demasiado; intenta con una pregunta más concreta")
+	case errors.Is(err, llm.ErrNoAnswer):
+		out.Error("el asistente no llegó a una respuesta; intenta con una pregunta más concreta")
+	case err != nil:
+		out.Error("el proveedor de IA no respondió; intenta de nuevo en un momento")
+	default:
+		out.send("done", map[string]any{"answer": answerText(res), "steps": res.Steps})
+	}
+}
+
+// sseHeaders fija las cabeceras de un flujo SSE. X-Accel-Buffering desactiva el
+// búfer de nginx para que cada evento llegue al navegador al instante.
+func sseHeaders(w http.ResponseWriter) {
+	hd := w.Header()
+	hd.Set("Content-Type", "text/event-stream; charset=utf-8")
+	hd.Set("Cache-Control", "no-store")
+	hd.Set("X-Accel-Buffering", "no")
 }
