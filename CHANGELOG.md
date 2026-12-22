@@ -5,6 +5,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 ## [Sin publicar]
 
 ### Agregado
+- **Pruebas de los clientes**: Vitest para la renovación de tokens del cliente compartido, el almacenamiento de la sesión y los idiomas de la web y la app; Playwright recorre cotización → pedido → factura → pago parcial contra docker compose en CI.
 - **Contrato OpenAPI** (`docs/openapi.yaml`) verificado contra las rutas de Go, y paquete `@orbita/api-client` (npm workspaces) con los tipos generados y el cliente HTTP que comparten la web y la app ([ADR 0012](docs/adr/0012-contrato-openapi.md)).
 - Tablero con las 11 consultas en paralelo (`errgroup`, máximo 4 a la vez) y `BenchmarkBuildDashboard`.
 - Pruebas unitarias con testify (`assert`, `require`, `suite`) y mocks con `testify/mock` para `session.Manager`, los handlers de `identity` y el asistente (nueva interfaz `assistant.Chatter`); prueba de arquitectura que hace cumplir las dependencias entre módulos. Skill `golang-stretchr-testify`.
