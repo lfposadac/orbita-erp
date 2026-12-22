@@ -184,13 +184,9 @@ func (h *Handler) adjustStock(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, err)
 		return
 	}
-	req.Reason = httpx.Trim(req.Reason, 120)
-	if req.Qty == 0 || req.Qty > 1e9 || req.Qty < -1e9 {
-		httpx.Error(w, http.StatusBadRequest, "la cantidad debe ser distinta de cero")
+	if req.Reason, err = normalizeAdjustment(req.Qty, req.Reason); err != nil {
+		h.Fail(w, r, err)
 		return
-	}
-	if req.Reason == "" {
-		req.Reason = "ajuste manual"
 	}
 	var prod Product
 	err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
@@ -200,11 +196,8 @@ func (h *Handler) adjustStock(w http.ResponseWriter, r *http.Request) {
 			id, p.TenantID).Scan(&stock, &track); err != nil {
 			return err
 		}
-		if !track {
-			return httpx.Errf(http.StatusBadRequest, "este producto no controla inventario")
-		}
-		if stock+req.Qty < 0 {
-			return httpx.Errf(http.StatusConflict, fmt.Sprintf("el stock quedaría negativo (disponible %.2f)", stock))
+		if err := checkAdjustment(stock, req.Qty, track); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(r.Context(), `UPDATE products SET stock=stock+$2 WHERE id=$1`, id, req.Qty); err != nil {
 			return err
