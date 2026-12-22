@@ -21,13 +21,16 @@ type Config struct {
 	TrustProxy  bool // confiar en X-Forwarded-For (solo detrás de un proxy propio: nginx, Render)
 	// ClientIPHeader: encabezado con la IP real que fija la plataforma y el
 	// cliente no puede falsificar (CLIENT_IP_HEADER; en Render: True-Client-IP).
-	ClientIPHeader  string
-	DemoMode        bool   // recrea la empresa demo en cada arranque (demos públicas)
-	AIBaseURL       string // cualquier endpoint compatible con OpenAI: Ollama, OpenAI, Groq, OpenRouter, DeepSeek, vLLM, LM Studio…
-	AIAPIKey        string
-	AIModel         string
-	AITimeout       time.Duration
-	AIMaxConcurrent int // llamadas simultáneas al proveedor de IA por réplica
+	ClientIPHeader string
+	DemoMode       bool   // recrea la empresa demo en cada arranque (demos públicas)
+	AIBaseURL      string // cualquier endpoint compatible con OpenAI: Ollama, OpenAI, Groq, OpenRouter, DeepSeek, vLLM, LM Studio…
+	AIAPIKey       string
+	AIModel        string
+	AITimeout      time.Duration
+	// DBStatementTimeout corta cualquier consulta que pase de este tiempo
+	// (DB_STATEMENT_TIMEOUT, 30 s por defecto).
+	DBStatementTimeout time.Duration
+	AIMaxConcurrent    int // llamadas simultáneas al proveedor de IA por réplica
 	// Production endurece los valores por defecto y rechaza configuraciones
 	// peligrosas al arrancar (APP_ENV=production).
 	Production bool
@@ -75,6 +78,7 @@ func Load() (Config, error) {
 	if n, err := strconv.Atoi(env("AUDIT_RETENTION_DAYS", "730")); err == nil && n >= 0 {
 		c.AuditRetentionDays = n
 	}
+	c.DBStatementTimeout = duration("DB_STATEMENT_TIMEOUT", 30*time.Second)
 	c.AccessTTL = duration("ACCESS_TOKEN_TTL", 15*time.Minute)
 	c.RefreshTTL = duration("REFRESH_TOKEN_TTL", 24*time.Hour)
 	c.SessionMax = duration("SESSION_MAX_TTL", 7*24*time.Hour)
