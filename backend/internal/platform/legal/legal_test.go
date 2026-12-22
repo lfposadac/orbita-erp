@@ -2,28 +2,32 @@ package legal
 
 import (
 	"os"
-	"strings"
+	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+const frontendLegal = "../../../../frontend/src/legal"
 
 // La versión que acepta la persona en la web debe ser la que la API registra.
 func TestVersionMatchesFrontend(t *testing.T) {
-	b, err := os.ReadFile("../../../../frontend/src/legal/version.ts")
+	b, err := os.ReadFile(filepath.Join(frontendLegal, "version.ts"))
 	if os.IsNotExist(err) {
 		t.Skip("frontend no disponible en este árbol")
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `LEGAL_VERSION = '` + TermsVersion + `'`
-	if !strings.Contains(string(b), want) || TermsVersion != PrivacyVersion {
-		t.Fatalf("frontend/src/legal/version.ts debe declarar %s (y términos y privacidad deben compartir versión)", want)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, TermsVersion, PrivacyVersion, "términos y privacidad comparten versión")
+	assert.Contains(t, string(b), `LEGAL_VERSION = '`+TermsVersion+`'`)
+
 	for _, lang := range []string{"es", "en"} {
 		for _, doc := range []string{"privacidad", "terminos", "reembolsos", "cookies"} {
-			if _, err := os.Stat("../../../../frontend/src/legal/" + lang + "/" + doc + ".md"); err != nil {
-				t.Errorf("falta el documento %s/%s.md", lang, doc)
-			}
+			assert.FileExists(t, filepath.Join(frontendLegal, lang, doc+".md"))
 		}
 	}
+}
+
+func TestKindsHaveCurrentVersions(t *testing.T) {
+	assert.Equal(t, map[string]string{"terms": TermsVersion, "privacy": PrivacyVersion}, Kinds)
 }
