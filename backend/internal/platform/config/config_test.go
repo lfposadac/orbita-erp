@@ -4,6 +4,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func base() Config {
@@ -13,10 +16,11 @@ func base() Config {
 	}
 }
 
+func TestProductionAcceptsSaneConfig(t *testing.T) {
+	require.NoError(t, base().Validate())
+}
+
 func TestProductionRejectsInsecureSettings(t *testing.T) {
-	if err := base().Validate(); err != nil {
-		t.Fatalf("una configuración sana no debe fallar: %v", err)
-	}
 	cases := map[string]func(*Config){
 		"demo":         func(c *Config) { c.DemoMode = true },
 		"misma clave":  func(c *Config) { c.DataKey = c.JWTSecret },
@@ -28,20 +32,37 @@ func TestProductionRejectsInsecureSettings(t *testing.T) {
 		"clave corta":  func(c *Config) { c.DataKey = []byte("corta") },
 	}
 	for name, mutate := range cases {
-		c := base()
-		mutate(&c)
-		if c.Validate() == nil {
-			t.Errorf("%s: debía rechazarse en producción", name)
-		}
+		t.Run(name, func(t *testing.T) {
+			c := base()
+			mutate(&c)
+			assert.Error(t, c.Validate())
+		})
 	}
+}
+
+func TestDevelopmentIsLenient(t *testing.T) {
 	c := base()
 	c.Production, c.DemoMode, c.CORSOrigins = false, true, []string{"*"}
-	if err := c.Validate(); err != nil {
-		t.Fatalf("en desarrollo no se exige lo de producción: %v", err)
-	}
+	assert.NoError(t, c.Validate(), "en desarrollo no se exige lo de producción")
+}
+
+func TestInternalOllamaOverHTTPIsAllowed(t *testing.T) {
+	c := base()
 	c.AIBaseURL = "http://ollama:11434/v1"
-	c.Production, c.DemoMode, c.CORSOrigins = true, false, []string{"https://x.co"}
-	if err := c.Validate(); err != nil {
-		t.Fatalf("Ollama interno por http es válido: %v", err)
-	}
+	assert.NoError(t, c.Validate())
+}
+
+func TestLoadReadsTimeoutsAndClientIPHeader(t *testing.T) {
+	t.Setenv("JWT_SECRET", strings.Repeat("j", 40))
+	t.Setenv("DB_STATEMENT_TIMEOUT", "12s")
+	t.Setenv("CLIENT_IP_HEADER", "True-Client-IP")
+	c, err := Load()
+	require.NoError(t, err)
+	assert.Equal(t, 12*time.Second, c.DBStatementTimeout)
+	assert.Equal(t, "True-Client-IP", c.ClientIPHeader)
+
+	t.Setenv("DB_STATEMENT_TIMEOUT", "no-es-duracion")
+	c, err = Load()
+	require.NoError(t, err)
+	assert.Equal(t, 30*time.Second, c.DBStatementTimeout, "un valor inválido usa el predeterminado")
 }

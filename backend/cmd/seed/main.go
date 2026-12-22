@@ -34,7 +34,7 @@ func run() error {
 		return err
 	}
 	ctx := context.Background()
-	pool, err := database.Open(ctx, cfg.DatabaseURL)
+	pool, err := database.Open(ctx, cfg.DatabaseURL, database.Options{StatementTimeout: cfg.DBStatementTimeout})
 	if err != nil {
 		return err
 	}

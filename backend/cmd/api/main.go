@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -44,7 +45,7 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := database.Open(ctx, cfg.DatabaseURL)
+	pool, err := database.Open(ctx, cfg.DatabaseURL, database.Options{StatementTimeout: cfg.DBStatementTimeout})
 	if err != nil {
 		return err
 	}
@@ -54,7 +55,10 @@ func run(log *slog.Logger) error {
 	}
 	// Retención: sesiones vencidas y bitácora antigua, al arrancar y cada 6 h.
 	purge(ctx, pool, cfg.AuditRetentionDays, log)
-	go func() {
+	// La goroutine de purga se espera al apagar: si no, pool.Close podría
+	// cerrar la base mientras borra.
+	var bg sync.WaitGroup
+	bg.Go(func() {
 		t := time.NewTicker(6 * time.Hour)
 		defer t.Stop()
 		for {
@@ -65,7 +69,7 @@ func run(log *slog.Logger) error {
 				purge(ctx, pool, cfg.AuditRetentionDays, log)
 			}
 		}
-	}()
+	})
 
 	if cfg.DemoMode {
 		// El seed se registra por la API, así que usa una copia de la config con
@@ -105,7 +109,9 @@ func run(log *slog.Logger) error {
 	log.Info("apagando…")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	err = srv.Shutdown(shutdownCtx)
+	bg.Wait() // ctx ya está cancelado: la purga termina en cuanto ve ctx.Done()
+	return err
 }
 
 // healthcheck consulta /api/health siempre en 127.0.0.1; de ADDR solo toma el puerto
