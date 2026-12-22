@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@orbita/api-client": "*",
     "@tanstack/react-query": "^5.108.9",
     "expo": "~58.1.4",
     "expo-constants": "~58.0.16",
