@@ -14,9 +14,16 @@ import (
 	"orbita/internal/platform/httpx"
 )
 
+// Chatter es lo que el asistente necesita del modelo (inversión de
+// dependencias): *llm.Client en producción, un mock en las pruebas.
+type Chatter interface {
+	Run(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (string, []llm.Step, error)
+	Model() string
+}
+
 type Handler struct {
 	httpx.Base
-	ai *llm.Client
+	ai Chatter
 	// perUser limita preguntas por persona: el modelo cuesta dinero y tiempo.
 	perUser *httpx.RateLimiter
 	// slots acota las llamadas simultáneas al proveedor de IA. Más allá, se
@@ -31,7 +38,9 @@ const (
 	questionsWindow  = 10 * time.Minute
 )
 
-func New(base httpx.Base, ai *llm.Client, maxConcurrent int) *Handler {
+// New recibe ai == nil cuando no hay modelo configurado: el resto del
+// sistema funciona igual y el asistente responde 503.
+func New(base httpx.Base, ai Chatter, maxConcurrent int) *Handler {
 	if maxConcurrent < 1 {
 		maxConcurrent = 1
 	}
