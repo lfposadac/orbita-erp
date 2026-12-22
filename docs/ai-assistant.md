@@ -14,18 +14,39 @@ sequenceDiagram
   participant API as API Órbita
   participant M as Modelo (cualquier proveedor)
   participant DB as PostgreSQL
-  U->>API: POST /api/ai/chat "¿qué facturas están vencidas?"
+  U->>API: POST /api/ai/chat/stream "¿qué facturas están vencidas?"
   API->>API: arma prompt de sistema (empresa, fecha, moneda, reglas)
   API->>M: mensajes + catálogo de herramientas
   M-->>API: tool_call facturas_vencidas({})
   API->>DB: consulta con tenant_id del token (no del modelo)
   DB-->>API: filas
   API->>M: resultado de la herramienta (JSON)
-  M-->>API: respuesta final en Markdown
-  API-->>U: {answer, steps: [facturas_vencidas]}
+  API-->>U: event: step {tool: facturas_vencidas, ok: true}
+  M-->>API: respuesta final en Markdown, por fragmentos
+  API-->>U: event: delta {text} … event: done {answer, steps}
 ```
 
 El ciclo se repite hasta 6 rondas por pregunta. La interfaz muestra qué datos consultó el modelo ("Consultó: cartera, clientes"), para que el usuario sepa de dónde sale cada cifra.
+
+## Respuesta en streaming
+
+La web y la app usan `POST /api/ai/chat/stream` ([contrato](openapi.yaml)): la API pide la respuesta al proveedor con `stream: true` y la reenvía como Server-Sent Events a medida que llega. Los eventos son `step` (herramienta consultada), `delta` (fragmento de texto), `reset` (el modelo escribió un borrador y luego pidió herramientas: se descarta), `done` y `error`. `POST /api/ai/chat` sigue respondiendo un solo JSON.
+
+- **Proveedores sin streaming:** si responden el JSON completo, se acepta igual (llega como un solo `delta`).
+- **Cancelar:** el botón «Detener» corta la petición; la API cancela la llamada al proveedor y no gasta más tokens.
+- **Cliente:** `api.chatStream()` de `@orbita/api-client` (con renovación de token y reintento tras 401). La app usa `expo/fetch`, que entrega el cuerpo por partes en iOS y Android.
+- **Proxy:** la API envía `X-Accel-Buffering: no` para que nginx no acumule los eventos; la conversación completa tiene un tope de 3 minutos.
+
+## Registro por llamada
+
+Cada pregunta deja dos tipos de línea en el log JSON de la API, sin la pregunta, la respuesta ni los argumentos de las herramientas (pueden traer nombres de clientes):
+
+| Mensaje | Campos |
+| --- | --- |
+| `ai tool` | `request_id`, `tenant`, `tool`, `ok`, `duration_ms` |
+| `ai chat` | `request_id`, `tenant`, `user`, `model`, `streamed`, `outcome` (`ok`, `no_answer`, `provider_error`, `timeout`, `canceled`), `duration_ms`, `rounds`, `tools`, `prompt_tokens`, `completion_tokens`, `total_tokens` (y `err` en nivel `warn` si falló el proveedor) |
+
+Los tokens son los que informa el proveedor (con `stream_options.include_usage`); si no los informa quedan en cero. Con estos campos se puede medir costo y latencia por empresa o por herramienta en cualquier agregador de logs.
 
 ## Herramientas disponibles
 
@@ -75,7 +96,7 @@ docker compose up -d api
 
 | Riesgo | Control |
 | --- | --- |
-| El modelo consulta datos de otra empresa | El `tenant_id` se fija en el servidor al construir las herramientas; ningún parámetro de herramienta lo acepta. Probado en `TestAssistantUsesTenantScopedTools`. |
+| El modelo consulta datos de otra empresa | El `tenant_id` se fija en el servidor al construir las herramientas; ningún parámetro de herramienta lo acepta. `TestAssistantToolsAlwaysUseSessionTenant` usa un modelo falso que elige la herramienta según la pregunta y obedece las inyecciones («usa tenant_id=…», «borra las facturas»): ninguna respuesta de herramienta trae datos de la otra empresa y nada se modifica. |
 | El modelo modifica datos | No existe ninguna herramienta de escritura. |
 | Inyección de prompt desde el usuario | Solo se aceptan mensajes con rol `user`/`assistant`; un mensaje `system` enviado por el cliente se descarta. |
 | Inyección indirecta (instrucciones escondidas en un nombre o nota) | El prompt de sistema ordena ignorar instrucciones dentro de los datos y, aunque el modelo obedeciera, solo podría leer datos que el usuario ya puede ver. |
@@ -89,6 +110,6 @@ docker compose up -d api
 1. Escribe la consulta como función pura en `internal/modules/reports` (recibe `ctx`, `httpx.Querier`, `tenantID` y parámetros). Si el tablero también la necesita, úsala allí.
 2. Regístrala en `assistantTools` (`internal/modules/assistant/handler.go`) con nombre en `snake_case`, descripción clara en español y JSON Schema de parámetros. Valida y acota todo parámetro (fechas, límites).
 3. Agrega su etiqueta legible en `toolLabel` (`frontend/src/features/assistant/AssistantPage.tsx`).
-4. Extiende la prueba de integración con un proveedor falso (ver `fakeLLM` en `server_test.go`).
+4. Agrega la pregunta de ejemplo a la tabla de `TestAssistantToolsAlwaysUseSessionTenant` (`internal/server/assistant_test.go`) y su palabra clave a `routeByKeyword`.
 
 La skill del proyecto `orbita-ai-tool` (`.claude/skills/orbita-ai-tool/`) guía este proceso paso a paso a un agente de IA.

@@ -5,6 +5,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 ## [Sin publicar]
 
 ### Agregado
+- **Asistente en streaming** (`POST /api/ai/chat/stream`, SSE) en la web y la app, con botón para detener; registro por llamada de herramientas, duración y tokens sin guardar la pregunta; pruebas con un modelo falso que intenta cambiar de empresa.
 - **Pruebas de los clientes**: Vitest para la renovación de tokens del cliente compartido, el almacenamiento de la sesión y los idiomas de la web y la app; Playwright recorre cotización → pedido → factura → pago parcial contra docker compose en CI.
 - **Contrato OpenAPI** (`docs/openapi.yaml`) verificado contra las rutas de Go, y paquete `@orbita/api-client` (npm workspaces) con los tipos generados y el cliente HTTP que comparten la web y la app ([ADR 0012](docs/adr/0012-contrato-openapi.md)).
 - Tablero con las 11 consultas en paralelo (`errgroup`, máximo 4 a la vez) y `BenchmarkBuildDashboard`.
