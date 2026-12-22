@@ -30,6 +30,7 @@ make test-unit   # sin base de datos (las de integración se omiten solas)
 Hay dos niveles:
 
 - **Unitarias**, sin base de datos, con [testify](https://github.com/stretchr/testify): `require` para precondiciones, `assert` para verificaciones, `suite` cuando varias pruebas comparten preparación y `mock` para aislar una pieza de sus dependencias. Los mocks implementan las interfaces que el código ya usa (`session.Store`/`Tx`, `identity.Sessions`/`AccessIssuer`/`Sealer`, `assistant.Chatter`), se escriben a mano en archivos `*_test.go` y cada prueba termina con `AssertExpectations`. Sirven para verificar interacciones exactas («al reutilizar un token se revoca la familia y no se emite otro») y para simular fallos de la base o del proveedor de IA.
+- **Reglas de negocio** (`internal/modules/<m>/rules.go`): lo que decide qué se permite (estados, validaciones, valores por defecto) vive en funciones puras, sin base de datos ni HTTP, y se prueba con tablas de casos en `rules_test.go`. Los handlers las aplican dentro de la transacción. Los importes de las líneas los sigue calculando PostgreSQL (`numeric`, columnas generadas).
 - **Integración** (`backend/internal/server/*_test.go`): levantan el router completo en memoria y usan una base real. No usan mocks de base de datos a propósito: lo que más importa probar (aislamiento entre empresas, bloqueos, restricciones, cálculos en `numeric`) vive en PostgreSQL.
 
 Guía de testify del proyecto: skill `golang-stretchr-testify` (`.claude/skills/`).
@@ -55,6 +56,9 @@ Guía de testify del proyecto: skill `golang-stretchr-testify` (`.claude/skills/
 | `cache_test.go` | Coalescencia de 100 llamadas, vencimiento, invalidación, tamaño acotado, pánico convertido en error, espera cancelable, cálculo desligado y con tiempo límite |
 | `identity/handler_unit_test.go` | Handlers de sesión con mocks: logout, renovación (401 frente a 500), desafío MFA vencido, sin tocar la base |
 | `assistant/handler_unit_test.go` | Asistente con modelo falso: sin modelo, cupos llenos, límite por persona, herramientas sin parámetro de empresa, errores de la base ocultos al modelo |
+| `sales/rules_test.go` | Ciclo cotización → pedido → factura caso por caso (qué se edita, convierte, anula o paga en cada estado), cambios de estado manuales, validación de líneas y datos del catálogo, plazo de pago, pagos parciales, saldo exacto y sobrepago |
+| `crm/rules_test.go`, `inventory/rules_test.go` | Validación de contactos, negocios, actividades, productos y ajustes de inventario (valores por defecto, límites, stock negativo) |
+| `reports/reports_test.go`, `assistant/daterange_test.go` | Límites de mes (bisiestos, zona horaria) y fechas que el modelo de IA envía a las herramientas |
 | `internal/architecture_test.go` | Dependencias permitidas entre módulos, `platform` sin dependencias hacia arriba, grafo sin ciclos |
 | `TestAssistantProviderErrorsAreNotLeaked` | El mensaje del proveedor de IA (claves, IPs internas) no llega al cliente |
 | `i18n_test.go` | Negociación de idioma y que **cada** mensaje de error del código tenga traducción (recorre el código con `go/ast`) |
