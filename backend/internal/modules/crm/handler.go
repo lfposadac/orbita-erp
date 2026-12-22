@@ -81,28 +81,8 @@ type contactReq struct {
 
 func (h *Handler) validateContact(r *http.Request, c *contactReq) error {
 	p := httpx.Principal(r)
-	c.Name = httpx.Trim(c.Name, 200)
-	c.Email = strings.ToLower(httpx.Trim(c.Email, 254))
-	c.Phone, c.TaxID, c.City = httpx.Trim(c.Phone, 40), httpx.Trim(c.TaxID, 40), httpx.Trim(c.City, 80)
-	c.Address, c.Source, c.Notes = httpx.Trim(c.Address, 300), httpx.Trim(c.Source, 60), httpx.Trim(c.Notes, 5000)
-	if c.Kind != "company" && c.Kind != "person" {
-		return httpx.Errf(http.StatusBadRequest, "tipo debe ser company o person")
-	}
-	if c.Name == "" {
-		return httpx.Errf(http.StatusBadRequest, "el nombre es obligatorio")
-	}
-	if c.Email != "" && !httpx.ValidEmail(c.Email) {
-		return httpx.Errf(http.StatusBadRequest, "email inválido")
-	}
-	tags := []string{}
-	for _, t := range c.Tags {
-		if t = httpx.Trim(t, 40); t != "" && len(tags) < 20 {
-			tags = append(tags, t)
-		}
-	}
-	c.Tags = tags
-	if c.OwnerID == nil || *c.OwnerID == "" {
-		c.OwnerID = &p.UserID
+	if err := normalizeContact(c, p.UserID); err != nil {
+		return err
 	}
 	if err := httpx.EnsureOwned(r.Context(), h.DB, p.TenantID, "users", c.OwnerID, "responsable"); err != nil {
 		return err
@@ -298,20 +278,8 @@ type dealReq struct {
 
 func (h *Handler) validateDeal(r *http.Request, d *dealReq) error {
 	p := httpx.Principal(r)
-	d.Title = httpx.Trim(d.Title, 200)
-	if d.Title == "" {
-		return httpx.Errf(http.StatusBadRequest, "el título es obligatorio")
-	}
-	if d.Value < 0 || d.Value > 1e12 {
-		return httpx.Errf(http.StatusBadRequest, "valor inválido")
-	}
-	if d.ExpectedClose != nil && *d.ExpectedClose != "" {
-		if _, err := time.Parse("2006-01-02", *d.ExpectedClose); err != nil {
-			return httpx.Errf(http.StatusBadRequest, "fecha de cierre inválida (AAAA-MM-DD)")
-		}
-	}
-	if d.OwnerID == nil || *d.OwnerID == "" {
-		d.OwnerID = &p.UserID
+	if err := normalizeDeal(d, p.UserID); err != nil {
+		return err
 	}
 	if err := httpx.EnsureOwned(r.Context(), h.DB, p.TenantID, "pipeline_stages", &d.StageID, "etapa"); err != nil {
 		return err
@@ -516,15 +484,9 @@ func (h *Handler) createActivity(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, err)
 		return
 	}
-	req.Subject, req.Body = httpx.Trim(req.Subject, 200), httpx.Trim(req.Body, 5000)
-	switch req.Kind {
-	case "call", "meeting", "task", "note", "email":
-	default:
-		httpx.Error(w, http.StatusBadRequest, "tipo de actividad inválido")
-		return
-	}
-	if req.Subject == "" {
-		httpx.Error(w, http.StatusBadRequest, "el asunto es obligatorio")
+	done, err := normalizeActivity(req.Kind, &req.Subject, &req.Body)
+	if err != nil {
+		h.Fail(w, r, err)
 		return
 	}
 	if err := httpx.EnsureOwned(r.Context(), h.DB, p.TenantID, "contacts", req.ContactID, "contacto"); err != nil {
@@ -536,9 +498,9 @@ func (h *Handler) createActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var id string
-	err := h.DB.QueryRow(r.Context(), `INSERT INTO activities(tenant_id,kind,subject,body,due_at,done,contact_id,deal_id,owner_id)
+	err = h.DB.QueryRow(r.Context(), `INSERT INTO activities(tenant_id,kind,subject,body,due_at,done,contact_id,deal_id,owner_id)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-		p.TenantID, req.Kind, req.Subject, req.Body, req.DueAt, req.Kind == "note", httpx.Nullable(req.ContactID), httpx.Nullable(req.DealID), p.UserID).Scan(&id)
+		p.TenantID, req.Kind, req.Subject, req.Body, req.DueAt, done, httpx.Nullable(req.ContactID), httpx.Nullable(req.DealID), p.UserID).Scan(&id)
 	if err != nil {
 		h.Fail(w, r, err)
 		return
