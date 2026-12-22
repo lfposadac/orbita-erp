@@ -7,7 +7,7 @@ Lo que existe hoy es un núcleo comercial completo. Lo siguiente está ordenado 
 - **Facturación electrónica DIAN** a través de un proveedor tecnológico autorizado (integración por API, CUFE y representación gráfica). Es requisito legal para vender en Colombia y el principal diferenciador comercial.
 - **Compras y proveedores:** órdenes de compra que al recibirse suman stock y registran costo.
 - **Envío de cotizaciones y facturas por correo** con PDF adjunto y enlace público firmado para aceptar la cotización.
-- **Seguridad de sesión:** ya hay access token corto y refresh token rotativo con revocación ([ADR 0008](adr/0008-access-y-refresh-tokens.md)). Falta: refresh token en cookie `HttpOnly` cuando web y API compartan dominio, y MFA para administradores.
+- **Seguridad de sesión:** ya hay access token corto y refresh token rotativo con revocación ([ADR 0008](adr/0008-access-y-refresh-tokens.md)) y verificación en dos pasos, que la empresa puede exigir a dueños y administradores ([ADR 0010](adr/0010-mfa-totp.md)). Falta: refresh token en cookie `HttpOnly` cuando web y API compartan dominio, y llaves de acceso (WebAuthn/passkeys) como segundo factor.
 - **Escalar más allá de 500 personas:** límites compartidos en Redis y réplica de lectura para reportes ([scaling.md](scaling.md#pendientes-para-escalar-más)).
 
 ## Después
@@ -22,7 +22,9 @@ Lo que existe hoy es un núcleo comercial completo. Lo siguiente está ordenado 
 
 ## Para vender como SaaS
 
+La exportación completa de los datos de la empresa (portabilidad) ya existe: `GET /api/tenant/export`.
+
+
 - Planes y facturación recurrente (Wompi, Mercado Pago o Stripe).
 - Panel de administración de tenants y límites por plan.
 - Subdominio por empresa y marca blanca.
-- Exportación completa de datos de la empresa (portabilidad).
