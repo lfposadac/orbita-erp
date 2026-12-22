@@ -1,9 +1,13 @@
 package mfa
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // Vectores de prueba del Apéndice B de RFC 6238 (SHA-1, 8 dígitos).
@@ -18,58 +22,60 @@ func TestRFC6238Vectors(t *testing.T) {
 		20000000000: "65353130",
 	}
 	for unix, want := range cases {
-		if got := hotp(key, uint64(unix/Period), 8); got != want {
-			t.Errorf("t=%d: %s, quería %s", unix, got, want)
-		}
+		t.Run(fmt.Sprint(unix), func(t *testing.T) {
+			assert.Equal(t, want, hotp(key, uint64(unix/Period), 8))
+		})
 	}
 }
 
 func TestVerifyWindowAndReplay(t *testing.T) {
+	is, must := assert.New(t), require.New(t)
 	secret, err := NewSecret()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoError(err)
 	now := time.Date(2026, 12, 19, 12, 0, 15, 0, time.UTC)
-	code, _ := Code(secret, now)
+
+	code, err := Code(secret, now)
+	must.NoError(err)
 	step, ok := Verify(secret, code, now, 0)
-	if !ok || step != Step(now) {
-		t.Fatal("el código vigente debe ser válido")
-	}
-	if _, ok := Verify(secret, code, now, step); ok {
-		t.Fatal("el mismo código no puede usarse dos veces")
-	}
+	must.True(ok, "el código vigente es válido")
+	is.Equal(Step(now), step)
+
+	_, ok = Verify(secret, code, now, step)
+	is.False(ok, "el mismo código no puede usarse dos veces")
+
 	prev, _ := Code(secret, now.Add(-30*time.Second))
-	if _, ok := Verify(secret, prev, now, 0); !ok {
-		t.Fatal("debe tolerar un paso de desfase")
-	}
+	_, ok = Verify(secret, prev, now, 0)
+	is.True(ok, "tolera un paso de desfase del reloj")
+
 	old, _ := Code(secret, now.Add(-2*time.Minute))
-	if _, ok := Verify(secret, old, now, 0); ok {
-		t.Fatal("un código de hace 2 minutos no debe servir")
-	}
+	_, ok = Verify(secret, old, now, 0)
+	is.False(ok, "un código de hace 2 minutos no sirve")
+
 	for _, bad := range []string{"", "12345", "1234567", "abcdef"} {
-		if _, ok := Verify(secret, bad, now, 0); ok {
-			t.Fatalf("%q no debe ser válido", bad)
-		}
+		_, ok := Verify(secret, bad, now, 0)
+		is.False(ok, "%q no es válido", bad)
 	}
 }
 
-func TestURIAndRecoveryCodes(t *testing.T) {
+func TestURI(t *testing.T) {
 	u := URI("Órbita", "ana@ejemplo.com", "JBSWY3DPEHPK3PXP")
-	if !strings.HasPrefix(u, "otpauth://totp/") || !strings.Contains(u, "secret=JBSWY3DPEHPK3PXP") || !strings.Contains(u, "issuer=%C3%93rbita") {
-		t.Fatalf("URI inesperada: %s", u)
-	}
+	assert.True(t, strings.HasPrefix(u, "otpauth://totp/"), u)
+	assert.Contains(t, u, "secret=JBSWY3DPEHPK3PXP")
+	assert.Contains(t, u, "issuer=%C3%93rbita")
+}
+
+func TestRecoveryCodes(t *testing.T) {
 	plain, hashes, err := RecoveryCodes(10)
-	if err != nil || len(plain) != 10 || len(hashes) != 10 {
-		t.Fatal("deben generarse 10 códigos")
-	}
-	if string(HashRecovery(strings.ToLower(strings.ReplaceAll(plain[0], "-", " ")))) != string(hashes[0]) {
-		t.Fatal("el hash debe ignorar mayúsculas, guiones y espacios")
-	}
+	require.NoError(t, err)
+	require.Len(t, plain, 10)
+	require.Len(t, hashes, 10)
+
+	assert.Equal(t, hashes[0], HashRecovery(strings.ToLower(strings.ReplaceAll(plain[0], "-", " "))),
+		"el hash ignora mayúsculas, guiones y espacios")
 	seen := map[string]bool{}
 	for _, p := range plain {
-		if seen[p] || len(p) != 19 {
-			t.Fatalf("código repetido o mal formado: %s", p)
-		}
+		assert.Len(t, p, 19)
+		assert.False(t, seen[p], "código repetido: %s", p)
 		seen[p] = true
 	}
 }

@@ -1,8 +1,9 @@
 package auth
 
 import (
-	"errors"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestValidatePassword(t *testing.T) {
@@ -23,8 +24,13 @@ func TestValidatePassword(t *testing.T) {
 		{"demo-orbita-2026", []string{"Valentina Ríos", "demo", "Andina Tech Supply"}, nil},
 	}
 	for _, c := range cases {
-		if err := ValidatePassword(c.pw, c.related...); !errors.Is(err, c.want) && !(err == nil && c.want == nil) {
-			t.Errorf("%q: %v, quería %v", c.pw, err, c.want)
-		}
+		t.Run(c.pw, func(t *testing.T) {
+			err := ValidatePassword(c.pw, c.related...)
+			if c.want == nil {
+				assert.NoError(t, err)
+				return
+			}
+			assert.ErrorIs(t, err, c.want)
+		})
 	}
 }
