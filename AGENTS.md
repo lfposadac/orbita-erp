@@ -46,7 +46,7 @@ make security             # gosec, govulncheck, npm audit
 5. **Migraciones:** archivo nuevo numerado; nunca editar uno aplicado.
 6. **Errores:** `httpx.Errf(status, "mensaje")` para el usuario; lo demás por `h.Fail`, que no filtra detalles.
 7. **Asistente:** herramientas de solo lectura, tenant por cierre, parámetros acotados.
-8. **Pruebas:** toda funcionalidad nueva con prueba de integración, incluida una de aislamiento entre empresas.
+8. **Pruebas:** toda funcionalidad nueva con prueba de integración, incluida una de aislamiento entre empresas. Las unitarias usan testify (`require`/`assert`/`suite`) y `testify/mock` sobre las interfaces existentes; las dependencias entre módulos las verifica `internal/architecture_test.go`.
 9. **Frontend:** TanStack Query para datos remotos, invalidar claves tras mutar, sin librerías de UI nuevas, accesibilidad básica, listas largas con `Pager`/`usePaged`, colores planos (sin degradados) y `border-radius: 0`.
 10. **Idiomas:** todo texto visible pasa por `t('texto en español')` y lleva su entrada en `i18n/en.ts` (web y app); todo mensaje de error de la API, por `httpx.Error`/`Errf` con su traducción en `httpx/i18n.go`. `npm run lint` y `go test` lo verifican.
 11. **Sesión:** los clientes nunca guardan el access token fuera de memoria ni hacen `fetch` directo; usan `api` (renovación con una sola petición en vuelo).
@@ -61,7 +61,7 @@ Hay skills en `.claude/skills/` (ver `docs/skills.md`). Úsalas:
 - Al agregar un módulo: `orbita-new-module`.
 - Al ampliar el asistente: `orbita-ai-tool`.
 - Al terminar cualquier cambio: `orbita-pre-merge`.
-- Para Go: `golang-security`, `golang-error-handling`, `golang-testing`, `golang-code-style`.
+- Para Go: `golang-security`, `golang-error-handling`, `golang-testing`, `golang-stretchr-testify`, `golang-code-style`.
 - Para SQL: `supabase-postgres-best-practices`.
 - Para React/UI: `vercel-react-best-practices`, `web-design-guidelines`, `frontend-design`, `webapp-testing`.
 - Para Docker: `docker-compose-patterns`. Auditorías: `security-review`.

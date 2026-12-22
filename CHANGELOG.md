@@ -5,6 +5,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 ## [Sin publicar]
 
 ### Agregado
+- Tablero con las 11 consultas en paralelo (`errgroup`, máximo 4 a la vez) y `BenchmarkBuildDashboard`.
+- Pruebas unitarias con testify (`assert`, `require`, `suite`) y mocks con `testify/mock` para `session.Manager`, los handlers de `identity` y el asistente (nueva interfaz `assistant.Chatter`); prueba de arquitectura que hace cumplir las dependencias entre módulos. Skill `golang-stretchr-testify`.
 - Conteo anónimo de uso de la demo (`GET /api/demo/stats`): entradas y visitantes distintos por día, sin cookies ni IPs guardadas, que sobrevive a los reinicios. Migración `006`.
 - **Endurecimiento SOC 2 / ISO 27001 / ISO 27002** ([compliance/](docs/compliance/README.md)): declaración de aplicabilidad de los 93 controles, mapeo SOC 2, registro de riesgos, plantillas de políticas y lista de endurecimiento del despliegue.
 - **Verificación en dos pasos (TOTP)** con códigos de recuperación, política de la empresa para exigirla a dueños y administradores y secretos cifrados con AES-256-GCM (`DATA_ENCRYPTION_KEY`) ([ADR 0010](docs/adr/0010-mfa-totp.md)).
@@ -33,6 +35,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 - CI: job de la app móvil (lint, typecheck, export web) y acciones de GitHub actualizadas.
 
 ### Corregido
+- Caché del tablero: un pánico dejaba colgadas para siempre las peticiones de esa empresa; quien esperaba no respetaba la cancelación de su petición; el cálculo no tenía tiempo límite. Ahora corre en su propia goroutine, desligado y con límite de 15 s.
+- `statement_timeout` (30 s) e `idle_in_transaction_session_timeout` (60 s) en cada conexión (`DB_STATEMENT_TIMEOUT`); la liberación del lock de migraciones tiene límite propio.
+- Un error transitorio de la base al renovar la sesión se reportaba como «sesión inválida» y cerraba la sesión del usuario.
+- Los errores del proveedor de IA (con claves o IPs internas) llegaban al cliente; ahora van al log.
+- La goroutine de retención se espera al apagar; el limitador ya no recorre todo el mapa en cada petición con más de 10.000 IPs.
 - En Render, la bitácora y los límites por IP veían la IP del proxy interno (10.x) para todos los visitantes: un atacante podía bloquear el inicio de sesión de todos. Nuevo `CLIENT_IP_HEADER` (`True-Client-IP` en Render).
 - La bitácora guardaba nombres de contactos y correos de usuarios: como es inmutable, esos datos personales no se podían suprimir. Ahora guarda solo identificadores.
 - Afirmaciones sin respaldo en la interfaz («Sesión segura», proveedores de IA «probados») reemplazadas por descripciones verificables.
