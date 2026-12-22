@@ -42,7 +42,7 @@ func setup(t *testing.T, mutate ...func(*config.Config)) *env {
 		t.Skip("TEST_DATABASE_URL no definida")
 	}
 	ctx := context.Background()
-	pool, err := database.Open(ctx, url)
+	pool, err := database.Open(ctx, url, database.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

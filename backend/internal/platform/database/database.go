@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io/fs"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -16,11 +18,36 @@ import (
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
+// Límites por defecto de cada conexión. Son la última red de seguridad: el
+// contexto de la petición cancela antes, pero si algo corre con un contexto sin
+// fecha límite, PostgreSQL corta la consulta igual.
+const (
+	DefaultStatementTimeout = 30 * time.Second
+	// Una transacción abierta y olvidada retiene bloqueos (FOR UPDATE) y una conexión.
+	DefaultIdleInTxTimeout = 60 * time.Second
+)
+
+// Options ajusta el pool. Los valores cero usan los predeterminados.
+type Options struct {
+	StatementTimeout time.Duration
+}
+
 // Open crea el pool y verifica la conexión.
-func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
+func Open(ctx context.Context, url string, opts Options) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("DATABASE_URL inválida: %w", err)
+	}
+	st := opts.StatementTimeout
+	if st <= 0 {
+		st = DefaultStatementTimeout
+	}
+	params := cfg.ConnConfig.RuntimeParams
+	if _, set := params["statement_timeout"]; !set { // la URL puede fijarlo explícitamente
+		params["statement_timeout"] = strconv.FormatInt(st.Milliseconds(), 10)
+	}
+	if _, set := params["idle_in_transaction_session_timeout"]; !set {
+		params["idle_in_transaction_session_timeout"] = strconv.FormatInt(DefaultIdleInTxTimeout.Milliseconds(), 10)
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
@@ -42,10 +69,23 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	defer conn.Release()
 
+	// Esperar el lock de otra réplica o crear un índice sobre una tabla grande
+	// puede pasar del statement_timeout normal: en esta conexión no aplica.
+	if _, err := conn.Exec(ctx, `SET statement_timeout = 0`); err != nil {
+		return err
+	}
 	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(727274)`); err != nil {
 		return err
 	}
-	defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock(727274)`) //nolint:errcheck
+	defer func() {
+		// Se libera aunque ctx esté cancelado (SIGTERM durante la migración),
+		// con tope propio para no colgar el apagado, y la conexión vuelve al
+		// pool con su límite normal.
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, _ = conn.Exec(uctx, `SELECT pg_advisory_unlock(727274)`)
+		_, _ = conn.Exec(uctx, `RESET statement_timeout`)
+	}()
 
 	if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
