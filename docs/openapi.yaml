@@ -1,0 +1,1464 @@
+openapi: 3.1.0
+info:
+  title: Órbita API
+  version: 0.2.0
+  summary: ERP + CRM multiempresa para pymes.
+  description: |
+    Contrato único entre la API Go y los clientes (web React y app Expo).
+
+    - Los tipos TypeScript de `packages/api-client` se generan desde este archivo
+      (`npm run generate -w @orbita/api-client`).
+    - `backend/internal/server/openapi_test.go` falla si una ruta de Go no está
+      aquí o si aquí hay una ruta que Go no sirve.
+
+    Autenticación: `Authorization: Bearer <access_token>` (JWT de 15 min). El
+    refresh token es opaco y rota en cada uso (`POST /auth/refresh`). Los errores
+    responden `{"error": "mensaje"}` en el idioma de `Accept-Language` y, cuando
+    la interfaz necesita distinguirlos, un `code` estable.
+  license:
+    name: Todos los derechos reservados
+servers:
+  - url: /api
+security:
+  - bearer: []
+tags:
+  - name: auth
+  - name: cuenta
+  - name: empresa
+  - name: crm
+  - name: inventario
+  - name: ventas
+  - name: reportes
+  - name: asistente
+  - name: sistema
+
+paths:
+  /health:
+    get:
+      tags: [sistema]
+      operationId: health
+      security: []
+      responses:
+        "200":
+          description: La API y la base responden.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /demo/stats:
+    get:
+      tags: [sistema]
+      operationId: demoStats
+      security: []
+      description: Solo con DEMO_MODE. Uso anónimo de la demo por día (últimos 90).
+      responses:
+        "200":
+          description: Totales por día.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DemoStats" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /auth/signup:
+    post:
+      tags: [auth]
+      operationId: signup
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignupRequest" }
+      responses:
+        "201":
+          description: Empresa y dueño creados; sesión abierta.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Sesión abierta o, si la cuenta tiene MFA, desafío del segundo paso.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AuthResponse"
+                  - $ref: "#/components/schemas/MfaChallenge"
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /auth/mfa:
+    post:
+      tags: [auth]
+      operationId: mfaLogin
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MfaLoginRequest" }
+      responses:
+        "200":
+          description: Sesión abierta.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refresh
+      security: []
+      description: Rota el refresh token. Presentar uno ya usado revoca toda la sesión.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
+      responses:
+        "200":
+          description: Par de tokens nuevo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
+      responses:
+        "204": { description: Sesión revocada. Idempotente. }
+
+  /me:
+    get:
+      tags: [cuenta]
+      operationId: me
+      responses:
+        "200":
+          description: Usuario actual y su empresa.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /me/password:
+    post:
+      tags: [cuenta]
+      operationId: changePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string }
+                new_password: { type: string, minLength: 10, maxLength: 72 }
+      responses:
+        "200": { $ref: "#/components/responses/SessionsRevoked" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /me/sessions/revoke:
+    post:
+      tags: [cuenta]
+      operationId: revokeOtherSessions
+      responses:
+        "200": { $ref: "#/components/responses/SessionsRevoked" }
+
+  /me/mfa/setup:
+    post:
+      tags: [cuenta]
+      operationId: mfaSetup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordRequest" }
+      responses:
+        "200":
+          description: Secreto pendiente de confirmar.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MfaSetup" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /me/mfa/enable:
+    post:
+      tags: [cuenta]
+      operationId: mfaEnable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, pattern: "^[0-9]{6}$" }
+      responses:
+        "200":
+          description: MFA activa. Los códigos de recuperación se muestran una sola vez.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recovery_codes]
+                properties:
+                  recovery_codes:
+                    type: array
+                    items: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /me/mfa/disable:
+    post:
+      tags: [cuenta]
+      operationId: mfaDisable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string }
+                code: { type: string }
+                recovery_code: { type: string }
+      responses:
+        "204": { description: MFA desactivada. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /me/consents:
+    post:
+      tags: [cuenta]
+      operationId: acceptConsents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kinds]
+              properties:
+                kinds:
+                  type: array
+                  items: { $ref: "#/components/schemas/ConsentKind" }
+      responses:
+        "204": { description: Versión vigente aceptada. }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /me/export:
+    get:
+      tags: [cuenta]
+      operationId: exportMe
+      description: Todo lo que Órbita guarda sobre la persona (sin hashes ni secretos).
+      responses:
+        "200": { $ref: "#/components/responses/JSONDownload" }
+
+  /settings:
+    put:
+      tags: [empresa]
+      operationId: updateSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingsRequest" }
+      responses:
+        "200":
+          description: Configuración guardada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /users:
+    get:
+      tags: [empresa]
+      operationId: listUsers
+      responses:
+        "200":
+          description: Usuarios de la empresa.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/User" }
+    post:
+      tags: [empresa]
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateUserRequest" }
+      responses:
+        "201":
+          description: Usuario creado.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /users/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      tags: [empresa]
+      operationId: updateUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { $ref: "#/components/schemas/Role" }
+                active: { type: boolean }
+      responses:
+        "200":
+          description: Usuario actualizado.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [empresa]
+      operationId: deleteUser
+      responses:
+        "204": { description: Usuario eliminado; la bitácora conserva sus eventos sin identificarlo. }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /audit:
+    get:
+      tags: [empresa]
+      operationId: listAudit
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Bitácora de la empresa, más reciente primero.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AuditEntry" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /tenant:
+    delete:
+      tags: [empresa]
+      operationId: deleteTenant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, confirm]
+              properties:
+                password: { type: string }
+                confirm: { type: string, description: Nombre exacto de la empresa. }
+      responses:
+        "204": { description: Empresa y todos sus datos eliminados. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /tenant/export:
+    get:
+      tags: [empresa]
+      operationId: exportTenant
+      responses:
+        "200": { $ref: "#/components/responses/JSONDownload" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /contacts:
+    get:
+      tags: [crm]
+      operationId: listContacts
+      parameters:
+        - $ref: "#/components/parameters/Q"
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/ContactKind" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Contactos.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Contact" }
+    post:
+      tags: [crm]
+      operationId: createContact
+      requestBody: { $ref: "#/components/requestBodies/Contact" }
+      responses:
+        "201": { $ref: "#/components/responses/Contact" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /contacts/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [crm]
+      operationId: getContact
+      responses:
+        "200": { $ref: "#/components/responses/Contact" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [crm]
+      operationId: updateContact
+      requestBody: { $ref: "#/components/requestBodies/Contact" }
+      responses:
+        "200": { $ref: "#/components/responses/Contact" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [crm]
+      operationId: deleteContact
+      responses:
+        "204": { description: Eliminado. }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /stages:
+    get:
+      tags: [crm]
+      operationId: listStages
+      responses:
+        "200":
+          description: Etapas del pipeline en orden.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Stage" }
+
+  /deals:
+    get:
+      tags: [crm]
+      operationId: listDeals
+      parameters:
+        - name: contact_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Negocios.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Deal" }
+    post:
+      tags: [crm]
+      operationId: createDeal
+      requestBody: { $ref: "#/components/requestBodies/Deal" }
+      responses:
+        "201": { $ref: "#/components/responses/Deal" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /deals/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      tags: [crm]
+      operationId: updateDeal
+      requestBody: { $ref: "#/components/requestBodies/Deal" }
+      responses:
+        "200": { $ref: "#/components/responses/Deal" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [crm]
+      operationId: deleteDeal
+      responses:
+        "204": { description: Eliminado. }
+
+  /deals/{id}/stage:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      tags: [crm]
+      operationId: moveDeal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stage_id]
+              properties:
+                stage_id: { type: string, format: uuid }
+      responses:
+        "200": { $ref: "#/components/responses/Deal" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /activities:
+    get:
+      tags: [crm]
+      operationId: listActivities
+      parameters:
+        - name: contact_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: deal_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { type: string, enum: [open, done] }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Actividades.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Activity" }
+    post:
+      tags: [crm]
+      operationId: createActivity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityRequest" }
+      responses:
+        "201": { $ref: "#/components/responses/Activity" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /activities/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      tags: [crm]
+      operationId: toggleActivity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [done]
+              properties:
+                done: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/Activity" }
+    delete:
+      tags: [crm]
+      operationId: deleteActivity
+      responses:
+        "204": { description: Eliminada. }
+
+  /products:
+    get:
+      tags: [inventario]
+      operationId: listProducts
+      parameters:
+        - $ref: "#/components/parameters/Q"
+        - name: low
+          in: query
+          description: "1 = solo productos bajo el stock mínimo."
+          schema: { type: string, enum: ["1"] }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Productos.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Product" }
+    post:
+      tags: [inventario]
+      operationId: createProduct
+      requestBody: { $ref: "#/components/requestBodies/Product" }
+      responses:
+        "201": { $ref: "#/components/responses/Product" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /products/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      tags: [inventario]
+      operationId: updateProduct
+      requestBody: { $ref: "#/components/requestBodies/Product" }
+      responses:
+        "200": { $ref: "#/components/responses/Product" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /products/{id}/adjust:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [inventario]
+      operationId: adjustStock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [qty, reason]
+              properties:
+                qty: { type: number, description: Positivo entra, negativo sale. }
+                reason: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Product" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /products/{id}/movements:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [inventario]
+      operationId: listMovements
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Movimientos de stock del producto.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StockMovement" }
+
+  /documents:
+    get:
+      tags: [ventas]
+      operationId: listDocuments
+      parameters:
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/DocKind" }
+        - name: status
+          in: query
+          description: Estado del documento o `overdue` (facturas vencidas).
+          schema: { type: string }
+        - name: contact_id
+          in: query
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Documentos (sin líneas).
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SalesDocument" }
+    post:
+      tags: [ventas]
+      operationId: createDocument
+      requestBody: { $ref: "#/components/requestBodies/Document" }
+      responses:
+        "201": { $ref: "#/components/responses/Document" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /documents/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [ventas]
+      operationId: getDocument
+      responses:
+        "200": { $ref: "#/components/responses/Document" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [ventas]
+      operationId: updateDocument
+      description: Solo borradores.
+      requestBody: { $ref: "#/components/requestBodies/Document" }
+      responses:
+        "200": { $ref: "#/components/responses/Document" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /documents/{id}/status:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [ventas]
+      operationId: setDocumentStatus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Document" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /documents/{id}/convert:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [ventas]
+      operationId: convertDocument
+      description: Cotización aceptada → pedido; pedido → factura (descuenta stock al confirmar).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                due_days: { type: integer, minimum: 0 }
+      responses:
+        "201": { $ref: "#/components/responses/Document" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /documents/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [ventas]
+      operationId: cancelDocument
+      responses:
+        "200": { $ref: "#/components/responses/Document" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /documents/{id}/payments:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [ventas]
+      operationId: addPayment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount: { type: number, exclusiveMinimum: 0 }
+                method: { type: string }
+                reference: { type: string }
+                paid_at: { type: string, format: date }
+      responses:
+        "201": { $ref: "#/components/responses/Document" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /dashboard:
+    get:
+      tags: [reportes]
+      operationId: dashboard
+      responses:
+        "200":
+          description: Tablero de la empresa (caché de 30 s, invalidada al escribir).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dashboard" }
+
+  /ai/status:
+    get:
+      tags: [asistente]
+      operationId: aiStatus
+      responses:
+        "200":
+          description: Si el asistente está configurado y con qué modelo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiStatus" }
+
+  /ai/chat:
+    post:
+      tags: [asistente]
+      operationId: aiChat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AiChatRequest" }
+      responses:
+        "200":
+          description: Respuesta y herramientas usadas.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiChatResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Offset:
+      name: offset
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+    Q:
+      name: q
+      in: query
+      description: Búsqueda de texto.
+      schema: { type: string }
+
+  requestBodies:
+    Contact:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ContactRequest" }
+    Deal:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/DealRequest" }
+    Product:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ProductRequest" }
+    Document:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/DocumentRequest" }
+
+  responses:
+    Error:
+      description: Error con mensaje para la persona.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    SessionsRevoked:
+      description: Se cerraron las demás sesiones.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [other_sessions_revoked]
+            properties:
+              other_sessions_revoked: { type: integer }
+    JSONDownload:
+      description: "Archivo JSON (`Content-Disposition: attachment`)."
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+    Contact:
+      description: Contacto.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Contact" }
+    Deal:
+      description: Negocio.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Deal" }
+    Activity:
+      description: Actividad.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Activity" }
+    Product:
+      description: Producto.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Product" }
+    Document:
+      description: Documento con líneas, pagos y documentos relacionados.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SalesDocument" }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        code:
+          type: string
+          description: "Código estable. Hoy: mfa_setup_required."
+
+    Role:
+      type: string
+      enum: [owner, admin, sales, viewer]
+    ConsentKind:
+      type: string
+      enum: [terms, privacy]
+    ContactKind:
+      type: string
+      enum: [company, person]
+    ActivityKind:
+      type: string
+      enum: [call, meeting, task, note, email]
+    DocKind:
+      type: string
+      enum: [quote, order, invoice]
+
+    Me:
+      type: object
+      required: [id, name, email, role, tenant_id, company, currency, tax_rate, mfa_enabled, require_mfa_admins, mfa_setup_required, pending_consents]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { $ref: "#/components/schemas/Role" }
+        tenant_id: { type: string, format: uuid }
+        company: { type: string }
+        currency: { type: string }
+        tax_rate: { type: number }
+        mfa_enabled: { type: boolean }
+        require_mfa_admins: { type: boolean }
+        mfa_setup_required:
+          type: boolean
+          description: La política de la empresa le exige MFA y aún no la activa.
+        pending_consents:
+          type: array
+          description: Documentos legales cuya versión vigente falta aceptar.
+          items: { $ref: "#/components/schemas/ConsentKind" }
+
+    TokenPair:
+      type: object
+      required: [access_token, expires_at, refresh_token, refresh_expires_at]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, const: Bearer }
+        expires_at: { type: string, format: date-time }
+        refresh_token: { type: string }
+        refresh_expires_at: { type: string, format: date-time }
+    AuthResponse:
+      allOf:
+        - $ref: "#/components/schemas/TokenPair"
+        - type: object
+          required: [user]
+          properties:
+            user: { $ref: "#/components/schemas/Me" }
+    MfaChallenge:
+      type: object
+      required: [mfa_required, mfa_token]
+      properties:
+        mfa_required: { type: boolean, const: true }
+        mfa_token: { type: string }
+
+    SignupRequest:
+      type: object
+      required: [company, name, email, password, accept_terms, accept_privacy]
+      properties:
+        company: { type: string }
+        name: { type: string }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 10, maxLength: 72 }
+        accept_terms: { type: boolean }
+        accept_privacy: { type: boolean }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string }
+        password: { type: string }
+    MfaLoginRequest:
+      type: object
+      required: [mfa_token]
+      properties:
+        mfa_token: { type: string }
+        code: { type: string }
+        recovery_code: { type: string }
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token: { type: string }
+    PasswordRequest:
+      type: object
+      required: [password]
+      properties:
+        password: { type: string }
+    MfaSetup:
+      type: object
+      required: [secret, otpauth_url, qr]
+      properties:
+        secret: { type: string }
+        otpauth_url: { type: string }
+        qr: { type: string, description: "data:image/png;base64,…" }
+
+    SettingsRequest:
+      type: object
+      required: [company, currency, tax_rate]
+      properties:
+        company: { type: string }
+        currency: { type: string }
+        tax_rate: { type: number, minimum: 0, maximum: 100 }
+        require_mfa_admins: { type: boolean }
+    User:
+      type: object
+      required: [id, name, email, role, active, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        active: { type: boolean }
+        created_at: { type: string, format: date-time }
+    CreateUserRequest:
+      type: object
+      required: [name, email, password, role]
+      properties:
+        name: { type: string }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 10, maxLength: 72 }
+        role: { $ref: "#/components/schemas/Role" }
+    AuditEntry:
+      type: object
+      required: [id, action, entity, entity_id, data, created_at, user]
+      properties:
+        id: { type: integer }
+        action: { type: string }
+        entity: { type: string }
+        entity_id: { type: string }
+        data:
+          type: object
+          additionalProperties: true
+          description: Identificadores y valores no personales del evento.
+        created_at: { type: string, format: date-time }
+        user: { type: string }
+        ip: { type: string, description: Solo si la empresa guarda IP en la bitácora. }
+
+    Contact:
+      type: object
+      required: [id, kind, name, email, phone, tax_id, company_id, company_name, city, address, source, tags, notes, owner_id, owner_name, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/ContactKind" }
+        name: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        tax_id: { type: string }
+        company_id: { type: [string, "null"], format: uuid }
+        company_name: { type: string }
+        city: { type: string }
+        address: { type: string }
+        source: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        notes: { type: string }
+        owner_id: { type: [string, "null"], format: uuid }
+        owner_name: { type: string }
+        created_at: { type: string, format: date-time }
+    ContactRequest:
+      type: object
+      required: [kind, name]
+      properties:
+        kind: { $ref: "#/components/schemas/ContactKind" }
+        name: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        tax_id: { type: string }
+        company_id: { type: [string, "null"], format: uuid }
+        city: { type: string }
+        address: { type: string }
+        source: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        notes: { type: string }
+        owner_id: { type: [string, "null"], format: uuid }
+
+    Stage:
+      type: object
+      required: [id, name, position, probability, is_won, is_lost]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        position: { type: integer }
+        probability: { type: integer }
+        is_won: { type: boolean }
+        is_lost: { type: boolean }
+    Deal:
+      type: object
+      required: [id, title, contact_id, contact_name, stage_id, value, expected_close, owner_id, owner_name, closed_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        contact_id: { type: [string, "null"], format: uuid }
+        contact_name: { type: string }
+        stage_id: { type: string, format: uuid }
+        value: { type: number }
+        expected_close: { type: [string, "null"], format: date-time }
+        owner_id: { type: [string, "null"], format: uuid }
+        owner_name: { type: string }
+        closed_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+    DealRequest:
+      type: object
+      required: [title, stage_id]
+      properties:
+        title: { type: string }
+        contact_id: { type: [string, "null"], format: uuid }
+        stage_id: { type: string, format: uuid }
+        value: { type: number, minimum: 0 }
+        expected_close: { type: [string, "null"], format: date }
+        owner_id: { type: [string, "null"], format: uuid }
+
+    Activity:
+      type: object
+      required: [id, kind, subject, body, due_at, done, contact_id, contact_name, deal_id, deal_title, owner_name, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/ActivityKind" }
+        subject: { type: string }
+        body: { type: string }
+        due_at: { type: [string, "null"], format: date-time }
+        done: { type: boolean }
+        contact_id: { type: [string, "null"], format: uuid }
+        contact_name: { type: string }
+        deal_id: { type: [string, "null"], format: uuid }
+        deal_title: { type: string }
+        owner_name: { type: string }
+        created_at: { type: string, format: date-time }
+    ActivityRequest:
+      type: object
+      required: [kind, subject]
+      properties:
+        kind: { $ref: "#/components/schemas/ActivityKind" }
+        subject: { type: string }
+        body: { type: string }
+        due_at: { type: [string, "null"], format: date-time }
+        contact_id: { type: [string, "null"], format: uuid }
+        deal_id: { type: [string, "null"], format: uuid }
+
+    Product:
+      type: object
+      required: [id, sku, name, description, unit_price, cost, tax_rate, track_stock, stock, min_stock, active, low_stock, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        sku: { type: string }
+        name: { type: string }
+        description: { type: string }
+        unit_price: { type: number }
+        cost: { type: number }
+        tax_rate: { type: number }
+        track_stock: { type: boolean }
+        stock: { type: number }
+        min_stock: { type: number }
+        active: { type: boolean }
+        low_stock: { type: boolean }
+        created_at: { type: string, format: date-time }
+    ProductRequest:
+      type: object
+      required: [sku, name, unit_price]
+      properties:
+        sku: { type: string }
+        name: { type: string }
+        description: { type: string }
+        unit_price: { type: number, minimum: 0 }
+        cost: { type: number, minimum: 0 }
+        tax_rate: { type: number, minimum: 0, maximum: 100 }
+        track_stock: { type: boolean }
+        min_stock: { type: number, minimum: 0 }
+        active: { type: boolean }
+        initial_stock: { type: number, minimum: 0 }
+    StockMovement:
+      type: object
+      required: [id, qty, reason, document, user, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        qty: { type: number }
+        reason: { type: string }
+        document: { type: string }
+        user: { type: string }
+        created_at: { type: string, format: date-time }
+
+    DocLine:
+      type: object
+      required: [id, product_id, sku, description, qty, unit_price, discount_pct, tax_rate, subtotal, tax, total]
+      properties:
+        id: { type: string, format: uuid }
+        product_id: { type: [string, "null"], format: uuid }
+        sku: { type: string }
+        description: { type: string }
+        qty: { type: number }
+        unit_price: { type: number }
+        discount_pct: { type: number }
+        tax_rate: { type: number }
+        subtotal: { type: number, description: Calculado por la base. }
+        tax: { type: number, description: Calculado por la base. }
+        total: { type: number, description: Calculado por la base. }
+    Payment:
+      type: object
+      required: [id, amount, method, reference, paid_at]
+      properties:
+        id: { type: string, format: uuid }
+        amount: { type: number }
+        method: { type: string }
+        reference: { type: string }
+        paid_at: { type: string, format: date }
+    DocRef:
+      type: object
+      required: [id, kind, number, status]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/DocKind" }
+        number: { type: string }
+        status: { type: string }
+    SalesDocument:
+      type: object
+      required: [id, kind, number, status, contact_id, contact_name, contact_tax_id, source_id, issue_date, due_date, notes, subtotal, tax_total, total, paid_total, balance, overdue, owner_name, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/DocKind" }
+        number: { type: string }
+        status: { type: string }
+        contact_id: { type: string, format: uuid }
+        contact_name: { type: string }
+        contact_tax_id: { type: string }
+        source_id: { type: [string, "null"], format: uuid }
+        issue_date: { type: string, format: date }
+        due_date: { type: [string, "null"], format: date }
+        notes: { type: string }
+        subtotal: { type: number }
+        tax_total: { type: number }
+        total: { type: number }
+        paid_total: { type: number }
+        balance: { type: number }
+        overdue: { type: boolean }
+        owner_name: { type: string }
+        created_at: { type: string, format: date-time }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/DocLine" }
+        payments:
+          type: array
+          items: { $ref: "#/components/schemas/Payment" }
+        related:
+          type: array
+          items: { $ref: "#/components/schemas/DocRef" }
+    LineRequest:
+      type: object
+      required: [qty]
+      properties:
+        product_id: { type: [string, "null"], format: uuid }
+        description: { type: string }
+        qty: { type: number, exclusiveMinimum: 0 }
+        unit_price: { type: number, minimum: 0, description: Si falta, se toma del producto. }
+        discount_pct: { type: number, minimum: 0, maximum: 100 }
+        tax_rate: { type: number, minimum: 0, maximum: 100 }
+    DocumentRequest:
+      type: object
+      required: [kind, contact_id, lines]
+      properties:
+        kind: { $ref: "#/components/schemas/DocKind" }
+        contact_id: { type: string, format: uuid }
+        issue_date: { type: string, format: date }
+        due_date: { type: string, format: date }
+        notes: { type: string }
+        lines:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/LineRequest" }
+
+    MonthSales:
+      type: object
+      required: [month, total]
+      properties:
+        month: { type: string }
+        total: { type: number }
+    StageSummary:
+      type: object
+      required: [stage_id, stage, deals, value, weighted, is_won, is_lost]
+      properties:
+        stage_id: { type: string, format: uuid }
+        stage: { type: string }
+        deals: { type: integer }
+        value: { type: number }
+        weighted: { type: number }
+        is_won: { type: boolean }
+        is_lost: { type: boolean }
+    TopProduct:
+      type: object
+      required: [sku, name, qty, revenue, margin]
+      properties:
+        sku: { type: string }
+        name: { type: string }
+        qty: { type: number }
+        revenue: { type: number }
+        margin: { type: number }
+    LowStockItem:
+      type: object
+      required: [id, sku, name, stock, min_stock]
+      properties:
+        id: { type: string, format: uuid }
+        sku: { type: string }
+        name: { type: string }
+        stock: { type: number }
+        min_stock: { type: number }
+    OverdueInvoice:
+      type: object
+      required: [id, number, customer, due_date, days_late, balance]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string }
+        customer: { type: string }
+        due_date: { type: string, format: date }
+        days_late: { type: integer }
+        balance: { type: number }
+    DashboardKPIs:
+      type: object
+      required: [sales_month, sales_prev_month, invoices_month, receivable, overdue_amount, overdue_count, open_pipeline, weighted_pipeline, won_month, win_rate, customers]
+      properties:
+        sales_month: { type: number }
+        sales_prev_month: { type: number }
+        invoices_month: { type: integer }
+        receivable: { type: number }
+        overdue_amount: { type: number }
+        overdue_count: { type: integer }
+        open_pipeline: { type: number }
+        weighted_pipeline: { type: number }
+        won_month: { type: number }
+        win_rate: { type: number }
+        customers: { type: integer }
+    Dashboard:
+      type: object
+      required: [kpis, sales_by_month, pipeline, top_products, low_stock, overdue, upcoming_activities]
+      properties:
+        kpis: { $ref: "#/components/schemas/DashboardKPIs" }
+        sales_by_month:
+          type: array
+          items: { $ref: "#/components/schemas/MonthSales" }
+        pipeline:
+          type: array
+          items: { $ref: "#/components/schemas/StageSummary" }
+        top_products:
+          type: array
+          items: { $ref: "#/components/schemas/TopProduct" }
+        low_stock:
+          type: array
+          items: { $ref: "#/components/schemas/LowStockItem" }
+        overdue:
+          type: array
+          items: { $ref: "#/components/schemas/OverdueInvoice" }
+        upcoming_activities:
+          type: array
+          items: { $ref: "#/components/schemas/Activity" }
+
+    AiStatus:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+        model: { type: string }
+    AiMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string, maxLength: 4000 }
+    AiChatRequest:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: "#/components/schemas/AiMessage" }
+    AiStep:
+      type: object
+      required: [tool, args, ok]
+      properties:
+        tool: { type: string }
+        args:
+          type: object
+          additionalProperties: true
+        ok: { type: boolean }
+    AiChatResponse:
+      type: object
+      required: [answer, steps]
+      properties:
+        answer: { type: string }
+        steps:
+          type: array
+          items: { $ref: "#/components/schemas/AiStep" }
+
+    DemoDay:
+      type: object
+      required: [day, logins, visitors]
+      properties:
+        day: { type: string, format: date }
+        logins: { type: integer }
+        visitors: { type: integer }
+    DemoStats:
+      type: object
+      required: [days, logins]
+      properties:
+        days:
+          type: array
+          items: { $ref: "#/components/schemas/DemoDay" }
+        logins: { type: integer }
