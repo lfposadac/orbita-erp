@@ -6,7 +6,7 @@ name: Demo web (GitHub Pages)
 on:
   push:
     branches: [main]
-    paths: ["frontend/**", "mobile/**", ".github/workflows/pages.yml"]
+    paths: ["frontend/**", "mobile/**", "packages/**", "package-lock.json", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -32,9 +32,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            frontend/package-lock.json
-            mobile/package-lock.json
+      - run: npm ci
 
       - name: Web React
         working-directory: frontend
@@ -45,7 +43,6 @@ jobs:
           # Permite verla dentro de simuladores de teléfono y portafolios (ver docs/frontend.md).
           VITE_ALLOW_EMBED: "true"
         run: |
-          npm ci
           npm run build
           # GitHub Pages sirve 404.html para rutas que no existen: así
           # funcionan los enlaces profundos de la SPA.
@@ -58,7 +55,6 @@ jobs:
           EXPO_BASE_URL: /orbita-erp/app
           EXPO_PUBLIC_ALLOW_EMBED: "true"
         run: |
-          npm ci
           npm run export:web
           rm -rf ../frontend/dist/app
           cp -r dist ../frontend/dist/app

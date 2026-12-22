@@ -6,15 +6,22 @@ updates:
     directory: /backend
     schedule: { interval: weekly, day: monday }
     groups: { go: { patterns: ["*"] } }
+  # Un solo lockfile en la raíz (npm workspaces: web, app y @orbita/api-client).
+  # Expo fija versiones compatibles por SDK: sus paquetes, react y react-native
+  # se actualizan con `npx expo install --fix`, no aquí.
   - package-ecosystem: npm
-    directory: /frontend
+    directory: /
     schedule: { interval: weekly, day: monday }
-    groups: { web: { patterns: ["*"], update-types: [minor, patch] } }
-  - package-ecosystem: npm
-    directory: /mobile
-    schedule: { interval: weekly, day: monday }
-    # Expo fija versiones compatibles por SDK: se actualiza con `npx expo install --fix`.
-    groups: { mobile: { patterns: ["*"], update-types: [patch] } }
+    ignore:
+      - dependency-name: "expo*"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "react-native*"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "react"
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+      - dependency-name: "react-dom"
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+    groups: { npm: { patterns: ["*"], update-types: [minor, patch] } }
   - package-ecosystem: docker
     directories: [/backend, /frontend]
     schedule: { interval: weekly, day: monday }
