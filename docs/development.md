@@ -27,7 +27,12 @@ make test        # todo, con detector de carreras, contra PostgreSQL real
 make test-unit   # sin base de datos (las de integración se omiten solas)
 ```
 
-Las pruebas de integración (`backend/internal/server/server_test.go`) levantan el router completo en memoria y usan una base real. No usan mocks de base de datos a propósito: lo que más importa probar (aislamiento entre empresas, bloqueos, restricciones, cálculos en `numeric`) vive en PostgreSQL.
+Hay dos niveles:
+
+- **Unitarias**, sin base de datos, con [testify](https://github.com/stretchr/testify): `require` para precondiciones, `assert` para verificaciones, `suite` cuando varias pruebas comparten preparación y `mock` para aislar una pieza de sus dependencias. Los mocks implementan las interfaces que el código ya usa (`session.Store`/`Tx`, `identity.Sessions`/`AccessIssuer`/`Sealer`, `assistant.Chatter`), se escriben a mano en archivos `*_test.go` y cada prueba termina con `AssertExpectations`. Sirven para verificar interacciones exactas («al reutilizar un token se revoca la familia y no se emite otro») y para simular fallos de la base o del proveedor de IA.
+- **Integración** (`backend/internal/server/*_test.go`): levantan el router completo en memoria y usan una base real. No usan mocks de base de datos a propósito: lo que más importa probar (aislamiento entre empresas, bloqueos, restricciones, cálculos en `numeric`) vive en PostgreSQL.
+
+Guía de testify del proyecto: skill `golang-stretchr-testify` (`.claude/skills/`).
 
 | Prueba | Qué protege |
 | --- | --- |
@@ -46,7 +51,12 @@ Las pruebas de integración (`backend/internal/server/server_test.go`) levantan 
 | `TestErrorsFollowAcceptLanguage` | Errores en español o inglés según `Accept-Language` |
 | `auth_test.go` | JWT expirado, otra clave, `alg: none`, rol inválido, sin expiración, sin sesión |
 | `session_test.go` | Rotación, reutilización, vencimiento por inactividad y absoluto, sin base de datos (con un `Store` en memoria) |
-| `cache_test.go` | Coalescencia de 100 llamadas, vencimiento, invalidación, tamaño acotado |
+| `manager_mock_test.go` | `Manager` con `MockStore`/`MockTx`: qué se llama y qué no al rotar, reutilizar o vencer; un error de la base no se disfraza de «sesión inválida» |
+| `cache_test.go` | Coalescencia de 100 llamadas, vencimiento, invalidación, tamaño acotado, pánico convertido en error, espera cancelable, cálculo desligado y con tiempo límite |
+| `identity/handler_unit_test.go` | Handlers de sesión con mocks: logout, renovación (401 frente a 500), desafío MFA vencido, sin tocar la base |
+| `assistant/handler_unit_test.go` | Asistente con modelo falso: sin modelo, cupos llenos, límite por persona, herramientas sin parámetro de empresa, errores de la base ocultos al modelo |
+| `internal/architecture_test.go` | Dependencias permitidas entre módulos, `platform` sin dependencias hacia arriba, grafo sin ciclos |
+| `TestAssistantProviderErrorsAreNotLeaked` | El mensaje del proveedor de IA (claves, IPs internas) no llega al cliente |
 | `i18n_test.go` | Negociación de idioma y que **cada** mensaje de error del código tenga traducción (recorre el código con `go/ast`) |
 
 Para ver los logs del servidor durante las pruebas: `TEST_VERBOSE_LOG=1 make test`.

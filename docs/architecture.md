@@ -62,6 +62,15 @@ flowchart TD
 1. `platform` no conoce a ningún módulo.
 2. Los módulos dependen de `platform` y, solo cuando hay una relación de negocio real, de otro módulo a través de funciones exportadas (`sales` usa `inventory.MoveStock`; `assistant` usa las consultas de `reports`). No hay dependencias circulares; el compilador de Go las prohíbe.
 3. Cada módulo expone un `Handler` con `Routes(chi.Router)`. El servidor solo los monta; no conoce sus detalles.
+4. Estas reglas se verifican en cada `go test`: `internal/architecture_test.go` lee los imports con `go/parser` y falla si un módulo importa otro que no tiene permitido, si `platform` importa algo de arriba o si aparece un ciclo.
+
+## Contexto y concurrencia
+
+- **Contexto:** `cmd/api` crea el contexto raíz con `signal.NotifyContext`; al recibir SIGTERM el servidor deja de aceptar peticiones, espera hasta 15 s a las que están en curso y espera la goroutine de retención antes de cerrar el pool. Cada handler pasa `r.Context()` a PostgreSQL y al proveedor de IA (`http.NewRequestWithContext`): si el cliente se va, la consulta se cancela.
+- **Contextos desligados a propósito** (`context.WithoutCancel` + tiempo límite propio): la bitácora de seguridad (un cliente que corta la conexión no borra su rastro), el cálculo compartido de la caché del tablero y la liberación del lock de migraciones.
+- **Tiempos límite en todos los niveles:** timeouts del `http.Server` (cabeceras 10 s, lectura 30 s, escritura según la IA), `statement_timeout` (30 s, `DB_STATEMENT_TIMEOUT`) e `idle_in_transaction_session_timeout` (60 s) en cada conexión, y 15 s por cálculo de la caché.
+- **Goroutines solo donde aportan:** `net/http` ya atiende cada petición en la suya. Las explícitas son: el servidor, la purga periódica, el cálculo de la caché (una por clave en vuelo, con coalescencia, recuperación de pánicos y espera cancelable por llamador) y las 11 consultas del tablero, en paralelo con `errgroup` acotado a 4 para no acaparar el pool.
+- **Estado compartido:** mutex en la caché y el limitador; semáforo con canal para la IA (rechaza en vez de encolar); y los invariantes de datos en PostgreSQL (`FOR UPDATE`), probados con pedidos simultáneos y `-race`.
 
 ## Ciclo de vida de una petición
 

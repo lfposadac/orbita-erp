@@ -94,6 +94,7 @@ Las migraciones nuevas se aplican al arrancar, cada una en su transacción. Haz 
 | `DATA_ENCRYPTION_KEY` | En producción | Cifra los secretos de MFA (AES-256-GCM). Distinta de `JWT_SECRET`. Fuera de producción se deriva de `JWT_SECRET` |
 | `APP_ENV` | Recomendada | `production` valida la configuración al arrancar |
 | `AUDIT_RETENTION_DAYS` | No | Retención de la bitácora (730 por defecto; 0 = sin purga) |
+| `DB_STATEMENT_TIMEOUT` | No | Corta cualquier consulta que pase de este tiempo (30 s por defecto). Las migraciones no tienen límite |
 | `CLIENT_IP_HEADER` | Detrás de una CDN | Encabezado con la IP real que fija la plataforma y el cliente no puede falsificar (Render/Cloudflare: `True-Client-IP`). Sin él, la bitácora y los límites por IP ven la IP del proxy |
 
 ## Lista de verificación para producción
