@@ -11,10 +11,12 @@
   "scripts": {
     "generate": "openapi-typescript ../../docs/openapi.yaml -o src/schema.ts && node scripts/banner.mjs",
     "check": "npm run generate && git diff --exit-code -- src/schema.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "devDependencies": {
     "openapi-typescript": "^7.13.0",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
   }
 }
