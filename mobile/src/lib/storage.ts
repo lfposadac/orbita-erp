@@ -1,5 +1,6 @@
 import { Platform } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
+import type { TokenStorage } from '@orbita/api-client'
 
 // En el teléfono el refresh token va al llavero del sistema (SecureStore:
 // Keychain en iOS, Keystore en Android). En la web va a sessionStorage, igual
@@ -19,12 +20,12 @@ function web(): Storage | undefined {
   }
 }
 
-export const tokenStore = {
-  async get(): Promise<string | null> {
+export const tokenStore: TokenStorage = {
+  async load(): Promise<string | null> {
     if (Platform.OS === 'web') return web()?.getItem(WEB_KEY) ?? null
     return SecureStore.getItemAsync(KEY)
   },
-  async set(v: string): Promise<void> {
+  async save(v: string): Promise<void> {
     if (Platform.OS === 'web') return web()?.setItem(WEB_KEY, v)
     await SecureStore.setItemAsync(KEY, v)
   },
