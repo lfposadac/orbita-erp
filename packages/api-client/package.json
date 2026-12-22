@@ -1,0 +1,20 @@
+{
+  "name": "@orbita/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Contrato y cliente HTTP de la API de Órbita, compartido por la web y la app.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "generate": "openapi-typescript ../../docs/openapi.yaml -o src/schema.ts && node scripts/banner.mjs",
+    "check": "npm run generate && git diff --exit-code -- src/schema.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0",
+    "typescript": "~6.0.3"
+  }
+}
