@@ -27,6 +27,10 @@ var (
 	ErrInvalid = errors.New("sesión inválida o expirada")
 	// ErrReused: se presentó un refresh token ya rotado; la familia quedó revocada.
 	ErrReused = errors.New("refresh token reutilizado; la sesión se cerró por seguridad")
+	// ErrNotFound lo devuelve Tx.LockByHash cuando el token no existe. Cualquier
+	// otro error es de la base y se propaga tal cual: un fallo transitorio no
+	// debe cerrarle la sesión al usuario.
+	ErrNotFound = errors.New("refresh token inexistente")
 )
 
 // Token es la fila persistida de un refresh token.
@@ -116,8 +120,11 @@ func (m *Manager) Rotate(ctx context.Context, raw string) (Grant, error) {
 	err := m.store.InTx(ctx, func(tx Tx) error {
 		now := m.now()
 		t, err := tx.LockByHash(ctx, hash)
-		if err != nil {
+		if errors.Is(err, ErrNotFound) {
 			return ErrInvalid
+		}
+		if err != nil {
+			return err
 		}
 		if t.RevokedAt != nil {
 			return ErrInvalid
