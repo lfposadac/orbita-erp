@@ -1,0 +1,19 @@
+{
+  "name": "orbita",
+  "private": true,
+  "description": "Monorepo de los clientes de Órbita: app web, app Expo y el cliente de la API que comparten.",
+  "workspaces": [
+    "packages/*",
+    "frontend",
+    "mobile"
+  ],
+  "scripts": {
+    "api:generate": "npm run generate -w @orbita/api-client",
+    "api:check": "npm run check -w @orbita/api-client"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "~6.0.3"
+    }
+  }
+}
