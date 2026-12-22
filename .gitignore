@@ -17,3 +17,7 @@ coverage.out
 .vscode/*
 !.vscode/extensions.json
 *.tsbuildinfo
+
+# pruebas del navegador
+/frontend/test-results/
+/frontend/playwright-report/
