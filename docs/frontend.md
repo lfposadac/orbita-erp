@@ -133,6 +133,8 @@ Instalados desde [skills.sh](https://skills.sh) en `.claude/skills/` (ver [skill
 ## Comandos
 
 ```bash
+npm install                         # una vez, en la raíz (npm workspaces)
+npm run api:generate                # tipos desde docs/openapi.yaml
 cd frontend && npm run dev          # http://localhost:5173
 cd frontend && npm run lint         # eslint + verificación de traducciones
 cd mobile && npm start              # Expo Go en el teléfono

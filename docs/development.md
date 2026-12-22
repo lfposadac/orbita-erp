@@ -97,8 +97,9 @@ CI (`.github/workflows/ci.yml`) corre todo esto en cada push y pull request, má
 2. Si necesita tablas, agrega `migrations/00N_<nombre>.sql` con `tenant_id` e índices por tenant.
 3. Regístralo en la lista `modules` de `internal/server/server.go`.
 4. Agrega pruebas de integración, incluida una de aislamiento entre empresas.
-5. Frontend: tipos en `lib/types.ts`, pantalla en `features/<nombre>/`, ruta perezosa en `main.tsx` y enlace en `components/Layout.tsx`.
-6. Documenta los endpoints en `docs/api.md`.
+5. Contrato: documenta las rutas y esquemas en `docs/openapi.yaml` y corre `make api-types` (genera los tipos de `@orbita/api-client`; `TestOpenAPIMatchesRoutes` falla si falta una ruta).
+6. Frontend: pantalla en `features/<nombre>/`, ruta perezosa en `main.tsx` y enlace en `components/Layout.tsx`.
+7. Resume los endpoints en `docs/api.md`.
 
 La skill `orbita-new-module` guía a un agente de IA por estos pasos.
 
