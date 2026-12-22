@@ -36,6 +36,8 @@ make web                  # :5173
 make mobile               # app Expo (Expo Go o web)
 make test                 # integración contra PostgreSQL real, con -race
 make lint                 # gofmt, vet, eslint, tsc
+make test-web             # Vitest (cliente de la API, web, app)
+make e2e                  # Playwright contra docker compose
 make security             # gosec, govulncheck, npm audit
 make api-types            # regenera los tipos desde docs/openapi.yaml
 ```
@@ -49,7 +51,7 @@ make api-types            # regenera los tipos desde docs/openapi.yaml
 5. **Migraciones:** archivo nuevo numerado; nunca editar uno aplicado.
 6. **Errores:** `httpx.Errf(status, "mensaje")` para el usuario; lo demás por `h.Fail`, que no filtra detalles.
 7. **Asistente:** herramientas de solo lectura, tenant por cierre, parámetros acotados.
-8. **Pruebas:** toda funcionalidad nueva con prueba de integración, incluida una de aislamiento entre empresas. Las unitarias usan testify (`require`/`assert`/`suite`) y `testify/mock` sobre las interfaces existentes; las dependencias entre módulos las verifica `internal/architecture_test.go`.
+8. **Pruebas:** toda funcionalidad nueva con prueba de integración, incluida una de aislamiento entre empresas. Las unitarias usan testify (`require`/`assert`/`suite`) y `testify/mock` sobre las interfaces existentes; las dependencias entre módulos las verifica `internal/architecture_test.go`. En los clientes, Vitest para la lógica sin pantalla (`*.test.ts`) y Playwright (`frontend/e2e/`) para los flujos completos.
 9. **Frontend:** TanStack Query para datos remotos, invalidar claves tras mutar, sin librerías de UI nuevas, accesibilidad básica, listas largas con `Pager`/`usePaged`, colores planos (sin degradados) y `border-radius: 0`.
 10. **Idiomas:** todo texto visible pasa por `t('texto en español')` y lleva su entrada en `i18n/en.ts` (web y app); todo mensaje de error de la API, por `httpx.Error`/`Errf` con su traducción en `httpx/i18n.go`. `npm run lint` y `go test` lo verifican.
 11. **Sesión:** los clientes nunca guardan el access token fuera de memoria ni hacen `fetch` directo; usan `api`, creado con `@orbita/api-client` (renovación con una sola petición en vuelo).

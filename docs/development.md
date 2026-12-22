@@ -61,6 +61,21 @@ Guía de testify del proyecto: skill `golang-stretchr-testify` (`.claude/skills/
 
 Para ver los logs del servidor durante las pruebas: `TEST_VERBOSE_LOG=1 make test`.
 
+### Web, app y cliente de la API
+
+```bash
+make test-web    # Vitest: @orbita/api-client, web y app
+make up && docker compose run --rm api /seed && make e2e   # Playwright contra el stack completo
+```
+
+| Prueba | Qué protege |
+| --- | --- |
+| `packages/api-client/src/client.test.ts` | Contra un servidor falso con refresh tokens de un solo uso: 10 peticiones simultáneas con el token por vencer hacen **un solo** `POST /auth/refresh`; tras un 401 se renueva y se reintenta; si la renovación falla se avisa la sesión perdida sin reintentar; nunca se reutiliza un refresh token; cierre de sesión con y sin red; errores con el mensaje y el código del servidor |
+| `frontend/src/lib/tokens.test.ts` | El refresh token va a `sessionStorage` (nada en `localStorage`), se borran los formatos viejos y sin almacenamiento la sesión vive en memoria |
+| `frontend/src/lib/api.test.ts` | La web no envía cookies ni `Referer` y pide los errores en el idioma de la interfaz |
+| `frontend/src/i18n/i18n.test.ts`, `mobile/src/i18n/i18n.test.ts` | Idioma inicial (navegador o dispositivo, elección guardada), traducción con respaldo en español, variables, plurales, avisos de cambio y que cada traducción conserve las variables del original |
+| `frontend/e2e/sales-flow.spec.ts` | En Chromium contra nginx + API + PostgreSQL: cotización → pedido → factura → pago parcial, con totales, saldo y documentos relacionados. Corre en CI (job `e2e`) |
+
 ## Calidad
 
 ```bash

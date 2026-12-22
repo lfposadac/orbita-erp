@@ -13,6 +13,7 @@ Ejecuta todo y corrige lo que falle antes de reportar el trabajo como terminado.
 make lint       # gofmt, go vet, eslint, tsc, contrato OpenAPI al día
 make test       # requiere PostgreSQL: make db
 make security   # gosec, govulncheck, npm audit
+make test-web   # Vitest: cliente de la API, web y app
 cd frontend && npm run build
 ```
 
