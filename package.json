@@ -1,6 +1,6 @@
 {
   "name": "orbita",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Monorepo de los clientes de Órbita: app web, app Expo y el cliente de la API que comparten.",
   "workspaces": [

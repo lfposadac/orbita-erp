@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+## [0.2.0] - 2026-12-22
+
+Seguridad (MFA, SOC 2 / ISO 27001), privacidad y documentos legales, español e inglés, app móvil con Expo, contrato OpenAPI con cliente compartido, asistente en streaming y pruebas en todas las capas.
+
 ### Agregado
 - Reglas de negocio de ventas, CRM e inventario en funciones puras (`rules.go`) con pruebas unitarias por tabla de casos: ciclo cotización → pedido → factura, validaciones y pagos.
 - **Asistente en streaming** (`POST /api/ai/chat/stream`, SSE) en la web y la app, con botón para detener; registro por llamada de herramientas, duración y tokens sin guardar la pregunta; pruebas con un modelo falso que intenta cambiar de empresa.
@@ -67,3 +71,6 @@ Primera versión.
 - Asistente de IA agnóstico de proveedor (Ollama, OpenAI, Groq, OpenRouter…) con herramientas de solo lectura.
 - Docker Compose, CI con pruebas de integración, gosec y govulncheck.
 - Documentación de arquitectura, API, seguridad, despliegue y ADRs; skills para agentes de IA.
+
+[Sin publicar]: https://github.com/lfposadac/orbita-erp/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/lfposadac/orbita-erp/releases/tag/v0.2.0
