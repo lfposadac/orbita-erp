@@ -16,7 +16,9 @@ ERP + CRM multiempresa para pymes. Backend Go 1.26 + PostgreSQL 16; frontend Rea
 | `backend/internal/llm/` | Cliente Chat Completions compatible con OpenAI |
 | `backend/cmd/api`, `backend/cmd/seed` | Servidor y datos demo |
 | `frontend/src/features/<dominio>/` | Pantallas |
-| `frontend/src/lib/` | Cliente API, sesión, tipos, formato |
+| `docs/openapi.yaml` | Contrato de la API (OpenAPI 3.1). `TestOpenAPIMatchesRoutes` lo compara con el router |
+| `packages/api-client/` | `@orbita/api-client`: tipos generados desde el contrato y cliente HTTP con la renovación de tokens, compartido por web y app |
+| `frontend/src/lib/` | Configuración del cliente API, sesión, formato |
 | `mobile/` | App Expo (Expo Router en `src/app/`). Lee `mobile/AGENTS.md` antes de tocarla: Expo cambia entre SDKs |
 | `backend/internal/demo/` | Empresa demo; `DEMO_MODE=true` la recrea al arrancar la API |
 | `render.yaml`, `.github/workflows/pages.yml` | Demo pública: API en Render, app web en GitHub Pages |
@@ -35,6 +37,7 @@ make mobile               # app Expo (Expo Go o web)
 make test                 # integración contra PostgreSQL real, con -race
 make lint                 # gofmt, vet, eslint, tsc
 make security             # gosec, govulncheck, npm audit
+make api-types            # regenera los tipos desde docs/openapi.yaml
 ```
 
 ## Reglas que no se rompen
@@ -49,7 +52,8 @@ make security             # gosec, govulncheck, npm audit
 8. **Pruebas:** toda funcionalidad nueva con prueba de integración, incluida una de aislamiento entre empresas. Las unitarias usan testify (`require`/`assert`/`suite`) y `testify/mock` sobre las interfaces existentes; las dependencias entre módulos las verifica `internal/architecture_test.go`.
 9. **Frontend:** TanStack Query para datos remotos, invalidar claves tras mutar, sin librerías de UI nuevas, accesibilidad básica, listas largas con `Pager`/`usePaged`, colores planos (sin degradados) y `border-radius: 0`.
 10. **Idiomas:** todo texto visible pasa por `t('texto en español')` y lleva su entrada en `i18n/en.ts` (web y app); todo mensaje de error de la API, por `httpx.Error`/`Errf` con su traducción en `httpx/i18n.go`. `npm run lint` y `go test` lo verifican.
-11. **Sesión:** los clientes nunca guardan el access token fuera de memoria ni hacen `fetch` directo; usan `api` (renovación con una sola petición en vuelo).
+11. **Sesión:** los clientes nunca guardan el access token fuera de memoria ni hacen `fetch` directo; usan `api`, creado con `@orbita/api-client` (renovación con una sola petición en vuelo).
+15. **Contrato:** una ruta nueva o un cambio de respuesta se refleja en `docs/openapi.yaml` y se regeneran los tipos (`make api-types`). Los tipos de la API no se escriben a mano.
 12. **Privacidad:** nada de cookies, analítica ni SDK de terceros en los clientes; todo lo que se guarde en el navegador se declara en `frontend/src/lib/storage.ts`. La bitácora no guarda datos personales (solo identificadores). Un dato personal nuevo se agrega a `docs/compliance/data-inventory.md` y a la exportación de `/me/export`.
 13. **Accesibilidad:** contraste AA (texto 4,5:1, bordes de controles 3:1), todo operable con teclado, imágenes con `alt`, sin depender solo del arrastre o del color.
 14. **Seguridad:** un control nuevo o cambiado actualiza `docs/compliance/statement-of-applicability.md`.

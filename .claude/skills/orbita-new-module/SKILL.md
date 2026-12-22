@@ -40,7 +40,7 @@ Corre `make test` (requiere PostgreSQL; ver `docs/development.md`). Usa la skill
 
 ## 4. Frontend
 
-- Tipos en `frontend/src/lib/types.ts`.
+- Contrato: rutas y esquemas en `docs/openapi.yaml`; luego `make api-types` genera los tipos en `@orbita/api-client` (los usan web y app). `TestOpenAPIMatchesRoutes` falla si una ruta queda sin documentar.
 - Pantalla en `frontend/src/features/<modulo>/<Nombre>Page.tsx` con `export default`, datos vía TanStack Query y `invalidateQueries` tras cada mutación.
 - Ruta con `lazy()` en `frontend/src/main.tsx` y enlace en `frontend/src/components/Layout.tsx`.
 - Reutiliza `PageHead`, `Modal`, `Field`, `ErrorBox`, `Empty`, `Segmented`, `useToast` y las clases de `styles.css`. No agregues librerías de UI.
