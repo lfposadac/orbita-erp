@@ -3,10 +3,12 @@ package session
 import (
 	"bytes"
 	"context"
-	"errors"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // memStore es un doble en memoria de Store: gracias a que Manager depende de
@@ -75,7 +77,7 @@ func (x memTx) LockByHash(_ context.Context, hash []byte) (Token, error) {
 			return t, nil
 		}
 	}
-	return Token{}, errors.New("no existe")
+	return Token{}, ErrNotFound
 }
 
 func (x memTx) MarkUsed(_ context.Context, id string, at time.Time) error {
@@ -107,75 +109,68 @@ func TestRotateIssuesNewTokenAndInvalidatesOld(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestManager()
 	g, err := m.Start(ctx, "u1", "t1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
+
 	g2, err := m.Rotate(ctx, g.Refresh)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if g2.Refresh == g.Refresh || g2.FamilyID != g.FamilyID || g2.UserID != "u1" {
-		t.Fatalf("rotación incorrecta: %+v", g2)
-	}
-	if !m.Active(ctx, g.FamilyID) {
-		t.Fatal("la sesión debería seguir activa")
-	}
+	require.NoError(t, err)
+	assert.NotEqual(t, g.Refresh, g2.Refresh)
+	assert.Equal(t, g.FamilyID, g2.FamilyID)
+	assert.Equal(t, "u1", g2.UserID)
+	assert.True(t, m.Active(ctx, g.FamilyID), "la sesión sigue activa")
 }
 
 func TestReuseRevokesWholeFamily(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestManager()
-	g, _ := m.Start(ctx, "u1", "t1")
-	g2, _ := m.Rotate(ctx, g.Refresh)
-	if _, err := m.Rotate(ctx, g.Refresh); !errors.Is(err, ErrReused) {
-		t.Fatalf("reutilizar el token viejo debería dar ErrReused, dio %v", err)
-	}
-	if _, err := m.Rotate(ctx, g2.Refresh); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("tras la reutilización, el token nuevo también debe morir, dio %v", err)
-	}
-	if m.Active(ctx, g.FamilyID) {
-		t.Fatal("la familia debería quedar revocada")
-	}
+	g, err := m.Start(ctx, "u1", "t1")
+	require.NoError(t, err)
+	g2, err := m.Rotate(ctx, g.Refresh)
+	require.NoError(t, err)
+
+	_, err = m.Rotate(ctx, g.Refresh)
+	assert.ErrorIs(t, err, ErrReused, "reutilizar el token viejo")
+	_, err = m.Rotate(ctx, g2.Refresh)
+	assert.ErrorIs(t, err, ErrInvalid, "tras la reutilización, el token nuevo también muere")
+	assert.False(t, m.Active(ctx, g.FamilyID), "la familia queda revocada")
 }
 
 func TestIdleAndAbsoluteExpiry(t *testing.T) {
 	ctx := context.Background()
 	m, clk := newTestManager()
-	g, _ := m.Start(ctx, "u1", "t1")
+	g, err := m.Start(ctx, "u1", "t1")
+	require.NoError(t, err)
 	clk.t = clk.t.Add(61 * time.Minute)
-	if _, err := m.Rotate(ctx, g.Refresh); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("tras la inactividad debería vencer, dio %v", err)
-	}
+	_, err = m.Rotate(ctx, g.Refresh)
+	assert.ErrorIs(t, err, ErrInvalid, "vence por inactividad")
 
-	g, _ = m.Start(ctx, "u1", "t1")
-	for i := 0; i < 5; i++ { // usarlo cada 50 min no evita el tope absoluto de 3 h
+	g, err = m.Start(ctx, "u1", "t1")
+	require.NoError(t, err)
+	rotations := 0
+	for range 5 { // usarlo cada 50 min no evita el tope absoluto de 3 h
 		clk.t = clk.t.Add(50 * time.Minute)
 		next, err := m.Rotate(ctx, g.Refresh)
 		if err != nil {
-			if i < 3 {
-				t.Fatalf("rotación %d falló antes del tope: %v", i, err)
-			}
-			return
+			assert.ErrorIs(t, err, ErrInvalid)
+			break
 		}
+		rotations++
 		g = next
 	}
-	t.Fatal("la sesión superó su vida máxima")
+	assert.Equal(t, 3, rotations, "con 3 h de vida máxima solo caben 3 rotaciones de 50 min")
 }
 
 func TestLogoutAndGarbage(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestManager()
-	g, _ := m.Start(ctx, "u1", "t1")
-	if err := m.Revoke(ctx, g.Refresh); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := m.Rotate(ctx, g.Refresh); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("token revocado debería ser inválido, dio %v", err)
-	}
+	g, err := m.Start(ctx, "u1", "t1")
+	require.NoError(t, err)
+	require.NoError(t, m.Revoke(ctx, g.Refresh))
+
+	_, err = m.Rotate(ctx, g.Refresh)
+	assert.ErrorIs(t, err, ErrInvalid, "token revocado")
 	for _, junk := range []string{"", "x", "' OR 1=1 --", string(make([]byte, 43))} {
-		if _, err := m.Rotate(ctx, junk); !errors.Is(err, ErrInvalid) {
-			t.Fatalf("%q debería ser inválido", junk)
-		}
+		_, err := m.Rotate(ctx, junk)
+		assert.ErrorIs(t, err, ErrInvalid, "%q", junk)
 	}
 }
 
@@ -185,10 +180,11 @@ func TestRevokeUserKeepsCurrentSession(t *testing.T) {
 	cur, _ := m.Start(ctx, "u1", "t1")
 	other, _ := m.Start(ctx, "u1", "t1")
 	stranger, _ := m.Start(ctx, "u2", "t1")
-	if n, _ := m.RevokeUser(ctx, "u1", cur.FamilyID); n != 1 {
-		t.Fatalf("debía revocar 1 sesión, revocó %d", n)
-	}
-	if !m.Active(ctx, cur.FamilyID) || m.Active(ctx, other.FamilyID) || !m.Active(ctx, stranger.FamilyID) {
-		t.Fatal("solo la otra sesión de u1 debía cerrarse")
-	}
+
+	n, err := m.RevokeUser(ctx, "u1", cur.FamilyID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), n)
+	assert.True(t, m.Active(ctx, cur.FamilyID), "la sesión actual sigue")
+	assert.False(t, m.Active(ctx, other.FamilyID), "la otra sesión de u1 se cierra")
+	assert.True(t, m.Active(ctx, stranger.FamilyID), "otro usuario no se ve afectado")
 }

@@ -66,6 +66,9 @@ func (p pgTx) LockByHash(ctx context.Context, hash []byte) (Token, error) {
 	err := p.tx.QueryRow(ctx, `SELECT id, family_id, tenant_id, user_id, token_hash, expires_at, family_expires_at, used_at, revoked_at
 		FROM refresh_tokens WHERE token_hash=$1 FOR UPDATE`, hash).
 		Scan(&t.ID, &t.FamilyID, &t.TenantID, &t.UserID, &t.Hash, &t.ExpiresAt, &t.FamilyExpiresAt, &t.UsedAt, &t.RevokedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return t, ErrNotFound
+	}
 	return t, err
 }
 
