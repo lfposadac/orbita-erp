@@ -1,8 +1,7 @@
 import { t } from '../i18n'
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { api, endSession, onSessionLost, refreshSession, type AuthResponse, type MfaChallenge } from './api'
-import { tokens } from './tokens'
+import { api, type AuthResponse, type MfaChallenge } from './api'
 import type { Me } from './types'
 
 // Controles de sesión del lado del cliente (defensa en profundidad; el servidor
@@ -48,7 +47,7 @@ const AuthContext = createContext<AuthState | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
-  const [loading, setLoading] = useState(() => tokens.refresh() !== null)
+  const [loading, setLoading] = useState(() => api.session.active())
   const [idleWarning, setIdleWarning] = useState(false)
   const [logoutReason, setLogoutReason] = useState<string | null>(null)
   const lastActivity = useRef(0) // se fija al iniciar sesión o al recuperar la sesión
@@ -57,7 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearLocal = useCallback(
     (reason?: string) => {
-      tokens.clear()
+      void api.session.clear()
       setMe(null)
       setIdleWarning(false)
       setLogoutReason(reason ?? null)
@@ -68,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(
     (reason?: string) => {
-      void endSession() // revoca en el servidor; si falla la red, el token igual muere al rotar o vencer
+      void api.session.end() // revoca en el servidor; si falla la red, el token igual muere al rotar o vencer
       clearLocal(reason)
       channel.current?.postMessage({ type: 'logout' })
     },
@@ -81,7 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Sesión existente al cargar + cierre coordinado entre pestañas.
   useEffect(() => {
-    onSessionLost(() => logout(t('Tu sesión expiró. Vuelve a iniciar sesión.')))
+    api.session.onLost(() => logout(t('Tu sesión expiró. Vuelve a iniciar sesión.')))
     if ('BroadcastChannel' in window) {
       channel.current = new BroadcastChannel(CHANNEL)
       channel.current.onmessage = (e: MessageEvent<{ type: string }>) => {
@@ -90,8 +89,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     // Tras recargar la pestaña solo queda el refresh token: se cambia por un
     // access token nuevo antes de pedir nada.
-    if (tokens.refresh()) {
-      refreshSession()
+    if (api.session.active()) {
+      api.session
+        .refresh()
         .then((ok) => (ok ? api.get<Me>('/me').then(setMe) : clearLocal(t('Tu sesión expiró. Vuelve a iniciar sesión.'))))
         .catch(() => clearLocal())
         .finally(() => setLoading(false))
@@ -120,7 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [me, logout])
 
   const start = useCallback((r: AuthResponse) => {
-    tokens.save(r)
+    void api.session.save(r)
     lastActivity.current = Date.now()
     setLogoutReason(null)
     setMe(r.user)
@@ -128,7 +128,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string) => {
-      const r = await api.auth('/auth/login', { email, password })
+      const r = await api.login({ email, password })
       if ('mfa_required' in r) return r
       start(r)
       return null
@@ -145,7 +145,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signup = useCallback(
     async (data: SignupData) => {
-      const r = await api.auth('/auth/signup', data)
+      const r = await api.signup(data)
       if (!('mfa_required' in r)) start(r)
     },
     [start],
