@@ -1,6 +1,6 @@
 # 0007. App móvil con React Native y Expo
 
-**Estado:** aceptada
+**Estado:** aceptada. La copia de tipos y del cliente HTTP la reemplaza [0012](0012-contrato-openapi.md).
 
 ## Contexto
 
