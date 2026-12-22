@@ -22,7 +22,7 @@ Contexto: `docs/ai-assistant.md` y `docs/adr/0004-ia-agnostica-de-proveedor.md`.
    - `Description`: una frase que diga qué devuelve y cuándo usarla; el modelo elige herramientas leyendo esto.
    - `Parameters`: JSON Schema `{"type":"object","properties":{…}}` con descripciones; reutiliza `rangeParams` si son fechas.
    - `Run`: decodifica argumentos con `json.Unmarshal` tolerante, valida, llama a la consulta.
-3. **Interfaz.** Agrega la etiqueta legible en `toolLabel` de `frontend/src/features/assistant/AssistantPage.tsx` y, si aplica, una sugerencia en `suggestions`.
-4. **Prueba.** Extiende `TestAssistantUsesTenantScopedTools` (o crea una prueba similar con `fakeLLM`) para que el proveedor falso invoque la herramienta nueva y verifique que el resultado no incluye datos de otro tenant.
+3. **Interfaz.** Agrega la etiqueta legible en `toolLabel` de la web (`frontend/src/features/assistant/AssistantPage.tsx`) y de la app (`mobile/src/app/asistente.tsx`), con su traducción en ambos `en.ts`, y si aplica una sugerencia en `suggestions`.
+4. **Prueba.** Agrega una pregunta de ejemplo a la tabla de `TestAssistantToolsAlwaysUseSessionTenant` (`internal/server/assistant_test.go`) y su palabra clave a `routeByKeyword`: el modelo falso llamará la herramienta nueva y la prueba verifica que su resultado trae datos propios y nunca de la otra empresa.
 5. **Docs.** Agrega la fila en la tabla "Herramientas disponibles" de `docs/ai-assistant.md`.
 6. Ejecuta `orbita-pre-merge`.
