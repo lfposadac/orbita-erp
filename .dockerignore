@@ -1,0 +1,13 @@
+# Contexto de la imagen web (frontend/Dockerfile se construye desde la raíz).
+# La API usa su propio contexto (./backend).
+**/node_modules
+**/dist
+.git
+backend
+loadtest
+scripts
+docs
+mobile/*
+!mobile/package.json
+.env
+.env.*

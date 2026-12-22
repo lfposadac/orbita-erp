@@ -43,6 +43,22 @@ jobs:
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
+  # Contrato único: la especificación OpenAPI genera los tipos de la web y la app
+  # (@orbita/api-client). Falla si alguien la cambia sin regenerarlos; la
+  # coincidencia con las rutas de Go la verifica TestOpenAPIMatchesRoutes.
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci -w @orbita/api-client
+      - name: Tipos generados al día con docs/openapi.yaml
+        run: npm run api:check
+      - run: npm run typecheck -w @orbita/api-client
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -54,8 +70,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
+      - run: npm ci -w orbita-web -w @orbita/api-client
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
@@ -72,8 +87,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: mobile/package-lock.json
-      - run: npm ci
+      - run: npm ci -w orbita-mobile -w @orbita/api-client
       - run: npm run lint
       - run: npm run typecheck
       - run: npx expo export -p web
@@ -109,7 +123,7 @@ jobs:
   # Inventario de componentes (SBOM CycloneDX) de la API, la web y la app.
   sbom:
     runs-on: ubuntu-latest
-    needs: [backend, frontend, mobile]
+    needs: [backend, contract, frontend, mobile]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -124,8 +138,9 @@ jobs:
         run: go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 app -json -licenses -main cmd/api -output ../sbom-api.cdx.json
       - name: SBOM de la web y la app (npm)
         run: |
-          (cd frontend && npm ci --ignore-scripts && npm sbom --sbom-format cyclonedx --omit dev > ../sbom-web.cdx.json)
-          (cd mobile && npm ci --ignore-scripts && npm sbom --sbom-format cyclonedx --omit dev > ../sbom-mobile.cdx.json)
+          npm ci --ignore-scripts
+          npm sbom -w orbita-web --sbom-format cyclonedx --omit dev > sbom-web.cdx.json
+          npm sbom -w orbita-mobile --sbom-format cyclonedx --omit dev > sbom-mobile.cdx.json
       - uses: actions/upload-artifact@v4
         with:
           name: sbom
@@ -138,4 +153,4 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: docker build -t orbita-api ./backend
-      - run: docker build -t orbita-web ./frontend
+      - run: docker build -t orbita-web -f frontend/Dockerfile .

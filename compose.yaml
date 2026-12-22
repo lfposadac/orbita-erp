@@ -69,7 +69,9 @@ services:
       start_period: 10s
 
   web:
-    build: ./frontend
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
     <<: *hardening
     restart: unless-stopped
     read_only: true

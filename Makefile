@@ -3,7 +3,7 @@ SHELL := /bin/bash
 DB_URL ?= postgres://orbita:orbita@localhost:5432/orbita?sslmode=disable
 TEST_DB_URL ?= postgres://orbita:orbita@localhost:5432/orbita_test?sslmode=disable
 
-.PHONY: help db api web mobile seed test test-unit lint security build up down
+.PHONY: help db api web mobile seed test test-unit lint security build up down api-types
 
 help: ## Muestra esta ayuda
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -16,10 +16,10 @@ api: ## Corre la API en modo desarrollo
 	cd backend && DATABASE_URL=$(DB_URL) JWT_SECRET=$${JWT_SECRET:-dev-secret-cambiar-en-produccion-0123456789} go run ./cmd/api
 
 web: ## Corre el frontend con recarga en caliente (http://localhost:5173)
-	cd frontend && npm install && npm run dev
+	npm install && cd frontend && npm run dev
 
 mobile: ## App Expo contra la API local (Expo Go en el teléfono o "w" para web)
-	cd mobile && npm install && EXPO_PUBLIC_API_URL=$${EXPO_PUBLIC_API_URL:-http://localhost:8080} npx expo start
+	npm install && cd mobile && EXPO_PUBLIC_API_URL=$${EXPO_PUBLIC_API_URL:-http://localhost:8080} npx expo start
 
 seed: ## Crea la empresa demo (demo@orbita.dev / demo-orbita-2026)
 	cd backend && DATABASE_URL=$(DB_URL) JWT_SECRET=$${JWT_SECRET:-dev-secret-cambiar-en-produccion-0123456789} go run ./cmd/seed -reset
@@ -30,7 +30,11 @@ test: ## Pruebas unitarias + integración contra PostgreSQL
 test-unit: ## Solo pruebas que no requieren base de datos
 	cd backend && go test -race ./...
 
-lint: ## go vet + eslint + typecheck
+api-types: ## Regenera los tipos de la web y la app desde docs/openapi.yaml
+	npm install && npm run api:generate
+
+lint: ## go vet + eslint + typecheck + contrato OpenAPI al día
+	npm run api:check && npm run typecheck -w @orbita/api-client
 	cd backend && go vet ./... && test -z "$$(gofmt -l .)"
 	cd frontend && npm run lint && npm run typecheck
 	cd mobile && npm run lint && npm run typecheck
