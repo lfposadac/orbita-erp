@@ -12,7 +12,7 @@
 //   renovación falla, se avisa con onSessionLost.
 //
 // No usa cookies (Bearer, sin CSRF) ni guarda nada por su cuenta.
-import type { AuthResponse, LoginRequest, MfaChallenge, MfaLoginRequest, SignupRequest, TokenPair } from './types'
+import type { AiChatRequest, AiChatResponse, AiStep, AuthResponse, LoginRequest, MfaChallenge, MfaLoginRequest, SignupRequest, TokenPair } from './types'
 
 /** Dónde persiste el refresh token. Puede ser síncrono (web) o asíncrono (SecureStore). */
 export interface TokenStorage {
@@ -40,6 +40,12 @@ export interface ClientOptions {
   referrerPolicy?: ReferrerPolicy
   /** Para pruebas. */
   fetch?: typeof fetch
+  /**
+   * fetch con soporte de cuerpos en streaming, para las respuestas SSE. En la
+   * app es el de `expo/fetch` (el global de React Native no entrega el cuerpo
+   * por partes). Por omisión, el mismo fetch de las demás peticiones.
+   */
+  streamFetch?: typeof fetch
   now?: () => number
 }
 
@@ -56,6 +62,50 @@ export class ApiError extends Error {
 }
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+
+/** Lo que llega mientras el asistente responde en streaming. */
+export interface ChatStreamHandlers {
+  /** Fragmento de la respuesta. */
+  onDelta?: (text: string) => void
+  /** El modelo descartó el texto parcial (iba a usar herramientas). */
+  onReset?: () => void
+  /** Herramienta consultada. */
+  onStep?: (step: AiStep) => void
+}
+
+/** Lee un cuerpo Server-Sent Events y entrega cada evento (nombre + JSON). */
+export async function readSSE(res: Response, onEvent: (name: string, data: unknown) => void): Promise<void> {
+  let buffer = ''
+  const flush = (final: boolean) => {
+    const frames = buffer.split(/\r?\n\r?\n/)
+    buffer = final ? '' : (frames.pop() ?? '')
+    for (const frame of frames) {
+      let name = 'message'
+      const data: string[] = []
+      for (const line of frame.split(/\r?\n/)) {
+        if (line.startsWith('event:')) name = line.slice(6).trim()
+        else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
+      }
+      if (data.length) onEvent(name, JSON.parse(data.join('\n')))
+    }
+  }
+  const reader = res.body?.getReader()
+  if (!reader) {
+    // Sin cuerpo en streaming: se procesa todo al final.
+    buffer = await res.text()
+    flush(true)
+    return
+  }
+  const decoder = new TextDecoder()
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    flush(false)
+  }
+  buffer += decoder.decode()
+  flush(true)
+}
 
 /** Construye un query string omitiendo valores vacíos (y `false`). */
 export function qs(params: Record<string, string | number | boolean | undefined | null>): string {
@@ -170,6 +220,63 @@ export function createApiClient(opts: ClientOptions) {
     },
   }
 
+  async function openStream(path: string, body: unknown, token: string | null, signal?: AbortSignal): Promise<Response> {
+    const headers: Record<string, string> = { Accept: 'text/event-stream', 'Accept-Language': opts.language(), 'Content-Type': 'application/json' }
+    if (token) headers.Authorization = `Bearer ${token}`
+    let res: Response
+    try {
+      res = await (opts.streamFetch ?? doFetch)(`${base}/api${path}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        credentials: opts.credentials,
+        referrerPolicy: opts.referrerPolicy,
+        signal,
+      })
+    } catch (err) {
+      if (signal?.aborted) throw err
+      throw new ApiError(0, opts.messages.offline())
+    }
+    if (!res.ok) {
+      const e = (await res.json().catch(() => ({}))) as { error?: string; code?: string }
+      throw new ApiError(res.status, e.error ?? opts.messages.httpError(res.status), e.code)
+    }
+    return res
+  }
+
+  /**
+   * Pregunta al asistente con la respuesta en streaming (SSE). Resuelve con la
+   * respuesta completa al llegar `done`; un evento `error` se lanza como ApiError.
+   * Con `signal` se puede cancelar (el servidor deja de consultar al modelo).
+   */
+  async function chatStream(body: AiChatRequest, handlers: ChatStreamHandlers = {}, signal?: AbortSignal): Promise<AiChatResponse> {
+    if (refreshToken && session.accessExpiring()) await session.refresh()
+    const token = access
+    let res: Response
+    try {
+      res = await openStream('/ai/chat/stream', body, token, signal)
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 401 && token)) throw err
+      if (!(await session.refresh())) {
+        onLost?.()
+        throw err
+      }
+      res = await openStream('/ai/chat/stream', body, access, signal)
+    }
+    let result: AiChatResponse | null = null
+    let failure: ApiError | null = null
+    await readSSE(res, (name, data) => {
+      if (name === 'delta') handlers.onDelta?.((data as { text: string }).text)
+      else if (name === 'reset') handlers.onReset?.()
+      else if (name === 'step') handlers.onStep?.(data as AiStep)
+      else if (name === 'done') result = data as AiChatResponse
+      else if (name === 'error') failure = new ApiError(502, (data as { error: string }).error)
+    })
+    if (failure) throw failure
+    if (!result) throw new ApiError(502, opts.messages.httpError(502))
+    return result
+  }
+
   async function request<T>(method: Method, path: string, body?: unknown, timeoutMs?: number): Promise<T> {
     if (refreshToken && session.accessExpiring()) await session.refresh()
     const token = access
@@ -201,6 +308,7 @@ export function createApiClient(opts: ClientOptions) {
     signup: (body: SignupRequest) => raw<AuthResponse | MfaChallenge>('POST', '/auth/signup', body, null),
     /** Segundo paso del login: código TOTP o de recuperación. */
     mfa: (body: MfaLoginRequest) => raw<AuthResponse>('POST', '/auth/mfa', body, null),
+    chatStream,
   }
 }
 
