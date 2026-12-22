@@ -13,8 +13,7 @@ import (
 )
 
 // ---------- documentos de venta: cotización → pedido → factura ----------
-
-var docPrefix = map[string]string{"quote": "COT", "order": "PED", "invoice": "FAC"}
+// Las reglas (qué se permite en cada estado) están en rules.go.
 
 type Line struct {
 	ID          string  `json:"id"`
@@ -81,7 +80,7 @@ func scanDoc(row pgx.Row) (Document, error) {
 	var d Document
 	err := row.Scan(&d.ID, &d.Kind, &d.Number, &d.Status, &d.ContactID, &d.ContactName, &d.ContactTax, &d.SourceID,
 		&d.IssueDate, &d.DueDate, &d.Notes, &d.Subtotal, &d.TaxTotal, &d.Total, &d.PaidTotal, &d.Overdue, &d.OwnerName, &d.CreatedAt)
-	d.Balance = httpx.Round2(d.Total - d.PaidTotal)
+	d.Balance = balance(d.Total, d.PaidTotal)
 	return d, err
 }
 
@@ -198,56 +197,26 @@ type docReq struct {
 
 // prepareLines valida las líneas y completa descripción, precio e IVA desde el producto.
 func prepareLines(ctx context.Context, q httpx.Querier, tenantID string, defaultTax float64, lines []lineReq) error {
-	if len(lines) == 0 || len(lines) > 200 {
-		return httpx.Errf(http.StatusBadRequest, "el documento debe tener entre 1 y 200 líneas")
+	if err := checkLineCount(len(lines)); err != nil {
+		return err
 	}
 	for i := range lines {
-		l := &lines[i]
-		l.Description = httpx.Trim(l.Description, 500)
-		if l.Qty <= 0 || l.Qty > 1e9 {
-			return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: la cantidad debe ser mayor que cero", i+1))
+		l, n := &lines[i], i+1
+		if err := checkLineInput(n, l); err != nil {
+			return err
 		}
-		if l.DiscountPct < 0 || l.DiscountPct > 100 {
-			return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: descuento inválido", i+1))
-		}
-		if l.ProductID != nil && *l.ProductID != "" {
-			if !httpx.ValidUUID(*l.ProductID) {
-				return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: producto inválido", i+1))
-			}
-			var name string
-			var price, tax float64
-			var active bool
+		var prod *productDefaults
+		if l.ProductID != nil {
+			var p productDefaults
 			err := q.QueryRow(ctx, `SELECT name, unit_price::float8, tax_rate::float8, active FROM products WHERE id=$1 AND tenant_id=$2`,
-				*l.ProductID, tenantID).Scan(&name, &price, &tax, &active)
+				*l.ProductID, tenantID).Scan(&p.Name, &p.Price, &p.TaxRate, &p.Active)
 			if err != nil {
-				return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: el producto no existe", i+1))
+				return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: el producto no existe", n))
 			}
-			if !active {
-				return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: el producto %s está inactivo", i+1, name))
-			}
-			if l.Description == "" {
-				l.Description = name
-			}
-			if l.UnitPrice == nil {
-				l.UnitPrice = &price
-			}
-			if l.TaxRate == nil {
-				l.TaxRate = &tax
-			}
-		} else {
-			l.ProductID = nil
+			prod = &p
 		}
-		if l.Description == "" {
-			return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: falta la descripción", i+1))
-		}
-		if l.UnitPrice == nil || *l.UnitPrice < 0 || *l.UnitPrice > 1e12 {
-			return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: precio inválido", i+1))
-		}
-		if l.TaxRate == nil {
-			l.TaxRate = &defaultTax
-		}
-		if *l.TaxRate < 0 || *l.TaxRate > 100 {
-			return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: IVA inválido", i+1))
+		if err := completeLine(n, l, prod, defaultTax); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -274,7 +243,7 @@ func nextNumber(ctx context.Context, tx pgx.Tx, tenantID, kind string) (string, 
 	var n int
 	err := tx.QueryRow(ctx, `INSERT INTO doc_sequences(tenant_id,kind,next) VALUES ($1,$2,2)
 		ON CONFLICT (tenant_id,kind) DO UPDATE SET next=doc_sequences.next+1 RETURNING next-1`, tenantID, kind).Scan(&n)
-	return fmt.Sprintf("%s-%05d", docPrefix[kind], n), err
+	return docNumber(kind, n), err
 }
 
 func parseDate(s string, label string) (any, error) {
@@ -295,8 +264,9 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, err)
 		return
 	}
-	if req.Kind != "quote" && req.Kind != "order" {
-		httpx.Error(w, http.StatusBadRequest, "solo se crean cotizaciones o pedidos; las facturas salen de un pedido")
+	status, err := initialStatus(req.Kind)
+	if err != nil {
+		h.Fail(w, r, err)
 		return
 	}
 	issue, err := parseDate(req.IssueDate, "fecha de emisión")
@@ -321,7 +291,6 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, err)
 		return
 	}
-	status := map[string]string{"quote": "draft", "order": "confirmed"}[req.Kind]
 	var doc Document
 	err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
 		num, err := nextNumber(r.Context(), tx, p.TenantID, req.Kind)
@@ -337,7 +306,7 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request) {
 		if err := insertLines(r.Context(), tx, id, req.Lines); err != nil {
 			return err
 		}
-		if req.Kind == "order" {
+		if req.Kind == KindOrder {
 			if err := inventory.MoveStock(r.Context(), tx, p, id, -1, "pedido "+num); err != nil {
 				return err
 			}
@@ -399,7 +368,7 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if kind != "quote" || (status != "draft" && status != "sent") {
+		if !editable(kind, status) {
 			return httpx.Errf(http.StatusConflict, "solo se editan cotizaciones en borrador o enviadas")
 		}
 		if _, err := tx.Exec(r.Context(), `UPDATE documents SET contact_id=$2, issue_date=COALESCE($3::date,issue_date), due_date=$4, notes=$5 WHERE id=$1`,
@@ -423,12 +392,6 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, doc)
 }
 
-// transiciones manuales permitidas: kind -> estado actual -> estados destino
-var manualTransitions = map[string]map[string][]string{
-	"quote": {"draft": {"sent", "accepted", "rejected"}, "sent": {"accepted", "rejected", "draft"}, "rejected": {"draft"}},
-	"order": {"confirmed": {"delivered"}},
-}
-
 func (h *Handler) setStatus(w http.ResponseWriter, r *http.Request) {
 	p := httpx.Principal(r)
 	id, err := httpx.PathID(r)
@@ -449,13 +412,7 @@ func (h *Handler) setStatus(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		allowed := false
-		for _, st := range manualTransitions[kind][status] {
-			if st == req.Status {
-				allowed = true
-			}
-		}
-		if !allowed {
+		if !canSetStatus(kind, status, req.Status) {
 			return httpx.Errf(http.StatusConflict, fmt.Sprintf("no se puede pasar de %s a %s", status, req.Status))
 		}
 		if _, err := tx.Exec(r.Context(), `UPDATE documents SET status=$2, updated_at=now() WHERE id=$1`, id, req.Status); err != nil {
@@ -484,34 +441,27 @@ func (h *Handler) convertDocument(w http.ResponseWriter, r *http.Request) {
 		DueDays int `json:"due_days"`
 	}
 	_ = httpx.Decode(r, &req) // el cuerpo es opcional
-	if req.DueDays <= 0 || req.DueDays > 365 {
-		req.DueDays = 30
-	}
+	req.DueDays = dueDays(req.DueDays)
 	var doc Document
 	err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
 		kind, status, number, err := lockDoc(r.Context(), tx, p.TenantID, id)
 		if err != nil {
 			return err
 		}
-		var target, newStatus, srcStatus string
-		switch {
-		case kind == "quote" && (status == "draft" || status == "sent" || status == "accepted"):
-			target, newStatus, srcStatus = "order", "confirmed", "converted"
-		case kind == "order" && (status == "confirmed" || status == "delivered"):
-			target, newStatus, srcStatus = "invoice", "issued", "invoiced"
-		default:
-			return httpx.Errf(http.StatusConflict, fmt.Sprintf("el documento %s (%s) no se puede convertir", number, status))
+		conv, err := conversionFor(kind, status, number)
+		if err != nil {
+			return err
 		}
-		num, err := nextNumber(r.Context(), tx, p.TenantID, target)
+		num, err := nextNumber(r.Context(), tx, p.TenantID, conv.Target)
 		if err != nil {
 			return err
 		}
 		var newID string
 		if err := tx.QueryRow(r.Context(), `INSERT INTO documents(tenant_id,kind,number,status,contact_id,source_id,issue_date,due_date,notes,owner_id)
 			SELECT tenant_id, $3, $4, $5, contact_id, id, current_date,
-			       CASE WHEN $3='invoice' THEN current_date + $6::int END, notes, $7
+			       CASE WHEN $6 THEN current_date + $7::int END, notes, $8
 			FROM documents WHERE id=$1 AND tenant_id=$2 RETURNING id`,
-			id, p.TenantID, target, num, newStatus, req.DueDays, p.UserID).Scan(&newID); err != nil {
+			id, p.TenantID, conv.Target, num, conv.TargetStatus, conv.HasDueDate, req.DueDays, p.UserID).Scan(&newID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(r.Context(), `INSERT INTO document_lines(document_id,position,product_id,description,qty,unit_price,discount_pct,tax_rate)
@@ -522,12 +472,12 @@ func (h *Handler) convertDocument(w http.ResponseWriter, r *http.Request) {
 		if err := recalcTotals(r.Context(), tx, newID); err != nil {
 			return err
 		}
-		if target == "order" {
+		if conv.MovesStock {
 			if err := inventory.MoveStock(r.Context(), tx, p, newID, -1, "pedido "+num); err != nil {
 				return err
 			}
 		}
-		if _, err := tx.Exec(r.Context(), `UPDATE documents SET status=$2, updated_at=now() WHERE id=$1`, id, srcStatus); err != nil {
+		if _, err := tx.Exec(r.Context(), `UPDATE documents SET status=$2, updated_at=now() WHERE id=$1`, id, conv.SourceStatus); err != nil {
 			return err
 		}
 		h.Audit(r.Context(), tx, p, "convert", kind, id, map[string]string{"from": number, "to": num})
@@ -555,15 +505,19 @@ func (h *Handler) cancelDocument(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		switch {
-		case kind == "order" && (status == "confirmed" || status == "delivered"):
+		action, err := cancellationFor(kind, status, number)
+		if err != nil {
+			return err
+		}
+		switch action {
+		case cancelOrder:
 			if err := inventory.MoveStock(r.Context(), tx, p, id, +1, "anulación "+number); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(r.Context(), `UPDATE documents SET status='cancelled', updated_at=now() WHERE id=$1`, id); err != nil {
 				return err
 			}
-		case kind == "invoice" && status == "issued":
+		case voidInvoice:
 			if _, err := tx.Exec(r.Context(), `UPDATE documents SET status='void', updated_at=now() WHERE id=$1`, id); err != nil {
 				return err
 			}
@@ -571,10 +525,6 @@ func (h *Handler) cancelDocument(w http.ResponseWriter, r *http.Request) {
 				WHERE id=(SELECT source_id FROM documents WHERE id=$1) AND kind='order' AND status='invoiced'`, id); err != nil {
 				return err
 			}
-		case kind == "invoice" && (status == "partial" || status == "paid"):
-			return httpx.Errf(http.StatusConflict, "la factura tiene pagos registrados; no se puede anular")
-		default:
-			return httpx.Errf(http.StatusConflict, fmt.Sprintf("el documento %s (%s) no se puede anular", number, status))
 		}
 		h.Audit(r.Context(), tx, p, "cancel", kind, id, map[string]string{"number": number})
 		doc, err = h.loadDocument(r.Context(), tx, p.TenantID, id)
@@ -604,17 +554,9 @@ func (h *Handler) addPayment(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, err)
 		return
 	}
-	req.Amount = httpx.Round2(req.Amount)
-	if req.Amount <= 0 {
-		httpx.Error(w, http.StatusBadRequest, "el monto debe ser mayor que cero")
-		return
-	}
-	switch req.Method {
-	case "cash", "transfer", "card", "other":
-	case "":
-		req.Method = "transfer"
-	default:
-		httpx.Error(w, http.StatusBadRequest, "método de pago inválido")
+	req.Amount, req.Method, err = normalizePayment(req.Amount, req.Method)
+	if err != nil {
+		h.Fail(w, r, err)
 		return
 	}
 	paidAt, err := parseDate(req.PaidAt, "fecha de pago")
@@ -628,22 +570,23 @@ func (h *Handler) addPayment(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if kind != "invoice" || (status != "issued" && status != "partial") {
-			return httpx.Errf(http.StatusConflict, "solo se registran pagos en facturas pendientes")
-		}
-		var balance float64
-		if err := tx.QueryRow(r.Context(), `SELECT (total-paid_total)::float8 FROM documents WHERE id=$1`, id).Scan(&balance); err != nil {
+		if err := checkPayable(kind, status); err != nil {
 			return err
 		}
-		if req.Amount > httpx.Round2(balance)+0.001 {
-			return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("el pago supera el saldo pendiente (%.2f)", balance))
+		var total, paid float64
+		if err := tx.QueryRow(r.Context(), `SELECT total::float8, paid_total::float8 FROM documents WHERE id=$1`, id).Scan(&total, &paid); err != nil {
+			return err
+		}
+		newStatus, err := applyPayment(total, paid, req.Amount)
+		if err != nil {
+			return err
 		}
 		if _, err := tx.Exec(r.Context(), `INSERT INTO payments(tenant_id,invoice_id,amount,method,reference,paid_at)
-			VALUES ($1,$2,$3,$4,$5,COALESCE($6::date,current_date))`, p.TenantID, id, req.Amount, req.Method, httpx.Trim(req.Reference, 120), paidAt); err != nil {
+			VALUES ($1,$2,$3,$4,$5,COALESCE($6::date,current_date))`, p.TenantID, id, req.Amount, req.Method, httpx.Trim(req.Reference, maxPaymentRefLn), paidAt); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(r.Context(), `UPDATE documents SET paid_total=paid_total+$2,
-			status = CASE WHEN paid_total+$2 >= total THEN 'paid' ELSE 'partial' END, updated_at=now() WHERE id=$1`, id, req.Amount); err != nil {
+		if _, err := tx.Exec(r.Context(), `UPDATE documents SET paid_total=paid_total+$2, status=$3, updated_at=now() WHERE id=$1`,
+			id, req.Amount, newStatus); err != nil {
 			return err
 		}
 		h.Audit(r.Context(), tx, p, "payment", "invoice", id, map[string]any{"number": number, "amount": req.Amount})
