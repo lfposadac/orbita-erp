@@ -9,6 +9,9 @@ interface Msg {
   role: 'user' | 'assistant'
   content: string
   steps?: { tool: string; ok: boolean }[]
+  /** La respuesta todavía está llegando. */
+  streaming?: boolean
+  error?: boolean
 }
 
 const toolLabel = (): Record<string, string> => ({
@@ -35,26 +38,47 @@ export default function AssistantPage() {
   const [input, setInput] = useState('')
   const logRef = useRef<HTMLDivElement>(null)
 
+  const abort = useRef<AbortController | null>(null)
+  useEffect(() => () => abort.current?.abort(), [])
+
+  /** Actualiza la respuesta en curso (siempre el último mensaje). */
+  const patchLast = (fn: (m: Msg) => Msg) => setMessages((ms) => ms.map((m, i) => (i === ms.length - 1 ? fn(m) : m)))
+
+  // La respuesta llega en streaming: texto, herramientas consultadas y fin.
   const chat = useMutation({
-    mutationFn: (history: Msg[]) =>
-      api.post<{ answer: string; steps: { tool: string; ok: boolean }[] }>('/ai/chat', {
-        messages: history.map(({ role, content }) => ({ role, content })),
-      }),
-    onSuccess: (r) => setMessages((m) => [...m, { role: 'assistant', content: r.answer, steps: r.steps }]),
-    onError: (e) => setMessages((m) => [...m, { role: 'assistant', content: t('No pude responder: {error}', { error: e.message }) }]),
+    mutationFn: (history: Msg[]) => {
+      const ctrl = new AbortController()
+      abort.current = ctrl
+      return api.chatStream(
+        { messages: history.map(({ role, content }) => ({ role, content })) },
+        {
+          onDelta: (text) => patchLast((m) => ({ ...m, content: m.content + text })),
+          onReset: () => patchLast((m) => ({ ...m, content: '' })),
+          onStep: (step) => patchLast((m) => ({ ...m, steps: [...(m.steps ?? []), step] })),
+        },
+        ctrl.signal,
+      )
+    },
+    onSuccess: (r) => patchLast((m) => ({ ...m, content: r.answer, steps: r.steps, streaming: false })),
+    onError: (e) =>
+      patchLast((m) =>
+        abort.current?.signal.aborted
+          ? { ...m, content: m.content || t('Respuesta detenida.'), streaming: false }
+          : { ...m, content: t('No pude responder: {error}', { error: e.message }), streaming: false, error: true },
+      ),
   })
 
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: 'smooth' })
-  }, [messages, chat.isPending])
+  }, [messages])
 
   function ask(text: string) {
     const q = text.trim()
     if (!q || chat.isPending) return
-    const next = [...messages, { role: 'user' as const, content: q }]
-    setMessages(next)
+    const history = [...messages.filter((m) => !m.error), { role: 'user' as const, content: q }]
+    setMessages([...messages, { role: 'user', content: q }, { role: 'assistant', content: '', steps: [], streaming: true }])
     setInput('')
-    chat.mutate(next)
+    chat.mutate(history)
   }
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -90,7 +114,8 @@ AI_MODEL=gpt-4o-mini`}
     <>
       <PageHead title={t('Asistente')} subtitle={t('Pregunta por tus ventas, cartera, inventario o pipeline. Solo consulta datos; nunca modifica nada.') + (status.data?.model ? ' ' + t('Modelo: {model}.', { model: status.data.model }) : '')} />
       <div className="chat">
-        <div className="chat-log" ref={logRef} aria-live="polite">
+        {/* aria-busy: el lector de pantalla anuncia la respuesta completa, no cada fragmento. */}
+        <div className="chat-log" ref={logRef} aria-live="polite" aria-busy={chat.isPending}>
           {messages.length === 0 && (
             <div className="stack" style={{ margin: 'auto', maxWidth: 560, textAlign: 'center' }}>
               <h2>{t('¿Qué quieres saber de tu negocio?')}</h2>
@@ -105,19 +130,28 @@ AI_MODEL=gpt-4o-mini`}
           )}
           {messages.map((m, i) => (
             <div key={i} className={`msg ${m.role}`}>
-              {m.role === 'assistant' ? <SafeMarkdown>{m.content}</SafeMarkdown> : m.content}
+              {m.role === 'assistant' ? (
+                m.content ? <SafeMarkdown>{m.content}</SafeMarkdown> : m.streaming && <span className="muted">{m.steps?.length ? t('Redactando la respuesta…') : t('Consultando tus datos…')}</span>
+              ) : (
+                m.content
+              )}
               {m.steps && m.steps.length > 0 && (
                 <div className="steps">{t('Consultó: {tools}', { tools: [...new Set(m.steps.map((s) => toolLabel()[s.tool] ?? s.tool))].join(', ') })}</div>
               )}
             </div>
           ))}
-          {chat.isPending && <div className="msg assistant muted">{t('Consultando tus datos…')}</div>}
         </div>
         <form className="chat-form" onSubmit={submit}>
           <input className="input" value={input} onChange={(e) => setInput(e.target.value)} placeholder={t('Escribe tu pregunta…')} aria-label={t('Pregunta para el asistente')} maxLength={4000} />
-          <button className="btn primary" disabled={chat.isPending || !input.trim()}>
-            {t('Preguntar')}
-          </button>
+          {chat.isPending ? (
+            <button type="button" className="btn" onClick={() => abort.current?.abort()}>
+              {t('Detener')}
+            </button>
+          ) : (
+            <button className="btn primary" disabled={!input.trim()}>
+              {t('Preguntar')}
+            </button>
+          )}
         </form>
       </div>
     </>
