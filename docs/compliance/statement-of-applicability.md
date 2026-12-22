@@ -106,7 +106,7 @@ Las rutas de pruebas son relativas a `backend/internal/server/` salvo que se ind
 | 8.12 Prevención de fuga de datos | Implementado | Exportaciones sin hashes ni secretos (`TestPersonalDataExportHasNoSecrets`); el Markdown del asistente no carga imágenes externas; `Referrer-Policy: no-referrer`; errores internos sin detalles |
 | 8.13 Respaldo de la información | Implementado | `scripts/backup/backup.sh` (pg_dump cifrado, suma SHA-256, retención) y `restore-test.sh` (restauración verificada en base temporal) |
 | 8.14 Redundancia | Parcial | Arquitectura sin estado lista para varias réplicas (`docs/scaling.md`). La demo usa una réplica gratuita |
-| 8.15 Registro de eventos | Implementado | Eventos de seguridad con IP y navegador; bitácora de solo inserción; logs JSON estructurados |
+| 8.15 Registro de eventos | Implementado | Eventos de seguridad con IP real del visitante (`CLIENT_IP_HEADER` detrás de CDN, `TestClientIPHeaderFromPlatformIsUsed`) y navegador; bitácora de solo inserción; logs JSON estructurados |
 | 8.16 Actividades de monitoreo | Parcial | Eventos con nivel `warn` listos para alertas. Falta conectar un sistema de alertas (ver endurecimiento) |
 | 8.17 Sincronización de relojes | Heredado | NTP de los proveedores; marcas de tiempo en UTC (`timestamptz`) |
 | 8.18 Programas utilitarios privilegiados | Implementado | Imagen distroless sin shell ni utilidades; `cap_drop: ALL`, `no-new-privileges` |

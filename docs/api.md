@@ -15,6 +15,7 @@ Patrón **access token + refresh token**:
 | `POST` | `/auth/login` | Abre sesión. Devuelve el par de tokens y el usuario. |
 | `POST` | `/auth/refresh` | `{refresh_token}` → par nuevo (el anterior queda usado). 401 si es inválido, vencido o reutilizado. |
 | `POST` | `/auth/logout` | `{refresh_token}` → 204. Revoca la sesión en el servidor. |
+| `GET` | `/demo/stats` | Solo en la demo: inicios de sesión y visitantes distintos por día (últimos 90). Sin datos personales. |
 | `POST` | `/auth/mfa` | `{mfa_token, code}` o `{mfa_token, recovery_code}` → par de tokens. Segundo paso cuando el login respondió `{mfa_required: true, mfa_token}`. |
 | `GET` | `/me` | Usuario actual y datos de la empresa (moneda, IVA), `mfa_enabled`, `mfa_setup_required` y `pending_consents`. |
 

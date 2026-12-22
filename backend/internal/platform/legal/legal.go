@@ -6,8 +6,8 @@
 package legal
 
 const (
-	TermsVersion   = "2026-12-19"
-	PrivacyVersion = "2026-12-19"
+	TermsVersion   = "2026-12-21"
+	PrivacyVersion = "2026-12-21"
 )
 
 // Kinds son los consentimientos que se registran, con su versión vigente.

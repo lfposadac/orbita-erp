@@ -10,15 +10,18 @@ import (
 )
 
 type Config struct {
-	Addr            string
-	DatabaseURL     string
-	JWTSecret       []byte
-	AccessTTL       time.Duration // vida del access token (JWT)
-	RefreshTTL      time.Duration // un refresh token caduca si no se usa en este tiempo
-	SessionMax      time.Duration // vida máxima de una sesión aunque se renueve
-	CORSOrigins     []string
-	AllowSignup     bool
-	TrustProxy      bool   // confiar en X-Forwarded-For (solo detrás de un proxy propio: nginx, Render)
+	Addr        string
+	DatabaseURL string
+	JWTSecret   []byte
+	AccessTTL   time.Duration // vida del access token (JWT)
+	RefreshTTL  time.Duration // un refresh token caduca si no se usa en este tiempo
+	SessionMax  time.Duration // vida máxima de una sesión aunque se renueve
+	CORSOrigins []string
+	AllowSignup bool
+	TrustProxy  bool // confiar en X-Forwarded-For (solo detrás de un proxy propio: nginx, Render)
+	// ClientIPHeader: encabezado con la IP real que fija la plataforma y el
+	// cliente no puede falsificar (CLIENT_IP_HEADER; en Render: True-Client-IP).
+	ClientIPHeader  string
 	DemoMode        bool   // recrea la empresa demo en cada arranque (demos públicas)
 	AIBaseURL       string // cualquier endpoint compatible con OpenAI: Ollama, OpenAI, Groq, OpenRouter, DeepSeek, vLLM, LM Studio…
 	AIAPIKey        string
@@ -52,16 +55,17 @@ func duration(key string, def time.Duration) time.Duration {
 
 func Load() (Config, error) {
 	c := Config{
-		Addr:        env("ADDR", ":"+env("PORT", "8080")), // PORT lo definen Render, Railway, Heroku…
-		DatabaseURL: env("DATABASE_URL", "postgres://orbita:orbita@localhost:5432/orbita?sslmode=disable"),
-		JWTSecret:   []byte(os.Getenv("JWT_SECRET")),
-		AllowSignup: env("ALLOW_SIGNUP", "true") == "true",
-		DemoMode:    env("DEMO_MODE", "false") == "true",
-		TrustProxy:  env("TRUST_PROXY", "false") == "true",
-		AIBaseURL:   strings.TrimRight(env("AI_BASE_URL", ""), "/"),
-		AIAPIKey:    os.Getenv("AI_API_KEY"),
-		AIModel:     env("AI_MODEL", ""),
-		AITimeout:   90 * time.Second,
+		Addr:           env("ADDR", ":"+env("PORT", "8080")), // PORT lo definen Render, Railway, Heroku…
+		DatabaseURL:    env("DATABASE_URL", "postgres://orbita:orbita@localhost:5432/orbita?sslmode=disable"),
+		JWTSecret:      []byte(os.Getenv("JWT_SECRET")),
+		AllowSignup:    env("ALLOW_SIGNUP", "true") == "true",
+		DemoMode:       env("DEMO_MODE", "false") == "true",
+		TrustProxy:     env("TRUST_PROXY", "false") == "true",
+		ClientIPHeader: env("CLIENT_IP_HEADER", ""),
+		AIBaseURL:      strings.TrimRight(env("AI_BASE_URL", ""), "/"),
+		AIAPIKey:       os.Getenv("AI_API_KEY"),
+		AIModel:        env("AI_MODEL", ""),
+		AITimeout:      90 * time.Second,
 	}
 	c.AIMaxConcurrent = 8
 	if n, err := strconv.Atoi(env("AI_MAX_CONCURRENT", "8")); err == nil && n > 0 {

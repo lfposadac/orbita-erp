@@ -33,6 +33,10 @@ services:
         value: America/Bogota
       - key: TRUST_PROXY
         value: "true"
+      # Cloudflare (delante de Render) fija la IP real del visitante aquí; el
+      # último salto de X-Forwarded-For es un proxy interno 10.x.
+      - key: CLIENT_IP_HEADER
+        value: True-Client-IP
 
 databases:
   - name: orbita-db
