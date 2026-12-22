@@ -1,0 +1,11 @@
+{
+  "exceptions": [
+    {
+      "id": "GHSA-rwwr-mcmf-whxp",
+      "package": "plist <5.0.1 (expo → @expo/config-plugins → xcode → simple-plist)",
+      "reason": "Recursión sin límite al leer plists binarios. Solo lo usan las herramientas de compilación de Expo (prebuild y config plugins) sobre los archivos del propio proyecto; no se incluye en la app ni recibe datos de usuarios. La única corrección que ofrece npm es bajar a Expo 52. Se quita cuando Expo publique un parche del SDK 58.",
+      "added": "2026-12-22",
+      "expires": "2027-02-28"
+    }
+  ]
+}
