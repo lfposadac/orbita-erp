@@ -10,7 +10,8 @@ function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name)
     if (statSync(p).isDirectory()) walk(p, out)
-    else if (/\.(tsx?|jsx?)$/.test(name) && !p.includes('i18n/en.')) out.push(p)
+    // Las pruebas usan textos inventados a propósito (p. ej. uno sin traducción).
+    else if (/\.(tsx?|jsx?)$/.test(name) && !/\.test\.[jt]sx?$/.test(name) && !p.includes('i18n/en.')) out.push(p)
   }
   return out
 }
