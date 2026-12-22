@@ -64,20 +64,25 @@ func CORS(origins []string) func(http.Handler) http.Handler {
 // RateLimiter es una ventana deslizante en memoria por IP.
 // Suficiente para una instancia; con varias réplicas conviene moverlo a Redis.
 type RateLimiter struct {
-	mu     sync.Mutex
-	max    int
-	window time.Duration
-	hits   map[string][]time.Time
+	mu        sync.Mutex
+	max       int
+	window    time.Duration
+	hits      map[string][]time.Time
+	lastSweep time.Time
+	now       func() time.Time
 }
 
+// maxTrackedKeys: a partir de aquí se purgan las claves inactivas.
+const maxTrackedKeys = 10_000
+
 func NewRateLimiter(max int, window time.Duration) *RateLimiter {
-	return &RateLimiter{max: max, window: window, hits: map[string][]time.Time{}}
+	return &RateLimiter{max: max, window: window, hits: map[string][]time.Time{}, now: time.Now}
 }
 
 func (l *RateLimiter) Allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	now := time.Now()
+	now := l.now()
 	cut := now.Add(-l.window)
 	kept := l.hits[key][:0]
 	for _, t := range l.hits[key] {
@@ -90,7 +95,11 @@ func (l *RateLimiter) Allow(key string) bool {
 		return false
 	}
 	l.hits[key] = append(kept, now)
-	if len(l.hits) > 10000 {
+	// Purga de claves inactivas a lo sumo una vez por ventana: antes recorría
+	// todo el mapa en cada llamada mientras hubiera más de 10.000 IPs activas,
+	// y un atacante con muchas IPs convertía cada petición en O(n).
+	if len(l.hits) > maxTrackedKeys && now.Sub(l.lastSweep) >= l.window {
+		l.lastSweep = now
 		for k, v := range l.hits {
 			if len(v) == 0 || v[len(v)-1].Before(cut) {
 				delete(l.hits, k)
@@ -104,7 +113,7 @@ func (l *RateLimiter) Allow(key string) bool {
 func (l *RateLimiter) Count(key string) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	cut := time.Now().Add(-l.window)
+	cut := l.now().Add(-l.window)
 	n := 0
 	for _, t := range l.hits[key] {
 		if t.After(cut) {
