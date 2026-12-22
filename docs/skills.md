@@ -13,6 +13,7 @@ Instaladas con `npx skills add <fuente>@<skill> -a claude-code`. Las versiones e
 | `golang-security` | [samber/cc-skills-golang](https://skills.sh/samber/cc-skills-golang/golang-security) | Revisión y escritura segura de Go: inyección, secretos, cabeceras, STRIDE/DREAD, `gosec` y `govulncheck`. Se aplicó al backend: 0 hallazgos. |
 | `golang-error-handling` | [samber/cc-skills-golang](https://skills.sh/samber/cc-skills-golang/golang-error-handling) | Envolver errores, `errors.Is/As`, tipos de error, logging con `slog`. |
 | `golang-testing` | [samber/cc-skills-golang](https://skills.sh/samber/cc-skills-golang/golang-testing) | Pruebas de tabla, integración, `-race`, fuzzing, cobertura. |
+| `golang-stretchr-testify` | [samber/cc-skills-golang](https://skills.sh/samber/cc-skills-golang/golang-stretchr-testify) | `assert` frente a `require`, suites y `testify/mock` (expectativas, matchers, `AssertExpectations`). Se aplicó a las pruebas unitarias y a los mocks de sesión, identidad y asistente. |
 | `golang-code-style` | [samber/cc-skills-golang](https://skills.sh/samber/cc-skills-golang/golang-code-style) | Estilo idiomático de Go. |
 | `supabase-postgres-best-practices` | [supabase/agent-skills](https://skills.sh/supabase/agent-skills/supabase-postgres-best-practices) | Diseño de tablas, índices, tipos y consultas en PostgreSQL (sirve para cualquier Postgres, no solo Supabase). |
 | `security-review` | [getsentry/skills](https://skills.sh/getsentry/skills/security-review) | Auditoría de seguridad general (OWASP, autenticación, cadena de suministro, IA). |
