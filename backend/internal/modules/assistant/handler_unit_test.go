@@ -22,10 +22,10 @@ import (
 // MockChatter reemplaza al proveedor de IA (testify/mock).
 type MockChatter struct{ mock.Mock }
 
-func (m *MockChatter) Run(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (string, []llm.Step, error) {
-	args := m.Called(ctx, msgs, tools)
-	steps, _ := args.Get(1).([]llm.Step)
-	return args.String(0), steps, args.Error(2)
+func (m *MockChatter) Run(ctx context.Context, msgs []llm.Message, tools []llm.Tool, emit func(llm.Event)) (llm.Result, error) {
+	args := m.Called(ctx, msgs, tools, emit)
+	res, _ := args.Get(0).(llm.Result)
+	return res, args.Error(1)
 }
 
 func (m *MockChatter) Model() string { return m.Called().String(0) }
@@ -73,7 +73,7 @@ func TestChatWhenAllSlotsBusyIs503AndSkipsTheModel(t *testing.T) {
 
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	assert.Contains(t, rec.Body.String(), "muchas preguntas")
-	ai.AssertNotCalled(t, "Run", mock.Anything, mock.Anything, mock.Anything)
+	ai.AssertNotCalled(t, "Run", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	assert.Len(t, h.slots, 2, "la petición rechazada no toma ni libera cupos")
 }
 
@@ -87,7 +87,7 @@ func TestChatPerUserLimitIs429AndOnlyAffectsThatUser(t *testing.T) {
 	rec := chat(h, "u1")
 
 	assert.Equal(t, http.StatusTooManyRequests, rec.Code)
-	ai.AssertNotCalled(t, "Run", mock.Anything, mock.Anything, mock.Anything)
+	ai.AssertNotCalled(t, "Run", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	assert.True(t, h.perUser.Allow("u2"), "el límite es por persona")
 }
 

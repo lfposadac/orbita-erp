@@ -16,8 +16,11 @@ import (
 
 // Chatter es lo que el asistente necesita del modelo (inversión de
 // dependencias): *llm.Client en producción, un mock en las pruebas.
+//
+// emit recibe el texto a medida que llega y cada herramienta usada; es nil
+// cuando la respuesta no va en streaming.
 type Chatter interface {
-	Run(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (string, []llm.Step, error)
+	Run(ctx context.Context, msgs []llm.Message, tools []llm.Tool, emit func(llm.Event)) (llm.Result, error)
 	Model() string
 }
 
@@ -36,6 +39,9 @@ type Handler struct {
 const (
 	questionsPerUser = 30
 	questionsWindow  = 10 * time.Minute
+	// streamMaxDuration acota una conversación en streaming completa (varias
+	// rondas con herramientas). WriteTimeout del servidor se extiende hasta aquí.
+	streamMaxDuration = 3 * time.Minute
 )
 
 // New recibe ai == nil cuando no hay modelo configurado: el resto del
@@ -50,6 +56,7 @@ func New(base httpx.Base, ai Chatter, maxConcurrent int) *Handler {
 func (h *Handler) Routes(r chi.Router) {
 	r.Get("/api/ai/status", h.aiStatus)
 	r.Post("/api/ai/chat", h.aiChat)
+	r.Post("/api/ai/chat/stream", h.aiChatStream)
 }
 
 type userContext struct {
