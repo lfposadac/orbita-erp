@@ -36,6 +36,8 @@ En `backend/internal/server/server_test.go` (o un archivo nuevo del mismo paquet
 - **Aislamiento:** con `e.newTenant()` dos veces, verifica que la empresa B recibe 404 al leer/editar/borrar registros de A y 400 al referenciar IDs de A.
 - Permisos: un `viewer` recibe 403 al escribir.
 
+Y las reglas puras (estados, validaciones, valores por defecto) en `internal/modules/<modulo>/rules.go`, con pruebas por tabla de casos en `rules_test.go` (sin base de datos; ver `sales/rules_test.go`).
+
 Corre `make test` (requiere PostgreSQL; ver `docs/development.md`). Usa la skill `golang-testing` como guía.
 
 ## 4. Frontend
