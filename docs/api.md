@@ -1,6 +1,6 @@
 # Referencia de la API
 
-Base: `/api`. Todas las respuestas son JSON. Los errores tienen la forma `{"error": "mensaje para el usuario"}` y nunca incluyen detalles internos.
+Base: `/api`. El contrato completo, con los esquemas de cada respuesta, está en [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1); `TestOpenAPIMatchesRoutes` verifica que coincide con las rutas de Go y de él se generan los tipos de la web y la app ([ADR 0012](adr/0012-contrato-openapi.md)). Todas las respuestas son JSON. Los errores tienen la forma `{"error": "mensaje para el usuario"}` y nunca incluyen detalles internos.
 
 ## Autenticación
 

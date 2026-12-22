@@ -10,7 +10,7 @@ Ejecuta todo y corrige lo que falle antes de reportar el trabajo como terminado.
 ## Comandos
 
 ```bash
-make lint       # gofmt, go vet, eslint, tsc
+make lint       # gofmt, go vet, eslint, tsc, contrato OpenAPI al día
 make test       # requiere PostgreSQL: make db
 make security   # gosec, govulncheck, npm audit
 cd frontend && npm run build
@@ -38,7 +38,8 @@ cd frontend && npm run build
 - [ ] Consultas independientes en paralelo (`useQueries`), no en cascada.
 - [ ] Invalidación de las claves de TanStack Query afectadas.
 - [ ] Campos con etiqueta, foco visible, textos en español con mayúscula inicial.
-- [ ] Si cambió `frontend/src/lib/types.ts` o `format.ts`, la copia en `mobile/src/lib/` quedó igual.
+- [ ] Si cambió una ruta o una respuesta de la API, se actualizó `docs/openapi.yaml` y se regeneraron los tipos (`make api-types`); nada de tipos de la API escritos a mano.
+- [ ] Si cambió `frontend/src/lib/format.ts`, la copia en `mobile/src/lib/` quedó igual.
 - [ ] App móvil: `cd mobile && npm run lint && npm run typecheck`.
 
 **Privacidad y cumplimiento** (ver `docs/compliance/`)
