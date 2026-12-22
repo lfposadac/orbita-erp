@@ -1,6 +1,6 @@
 {
   "name": "@orbita/api-client",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Contrato y cliente HTTP de la API de Órbita, compartido por la web y la app.",
   "type": "module",
