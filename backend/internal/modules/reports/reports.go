@@ -255,10 +255,11 @@ type DashboardData struct {
 // Cualquier escritura de la empresa la invalida (ver server.invalidateOnWrite).
 func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	p := httpx.Principal(r)
-	// WithoutCancel: si quien disparó el cálculo cierra la conexión, los demás
-	// que esperan el mismo resultado no deben recibir un error.
-	ctx := context.WithoutCancel(r.Context())
-	out, err := h.cache.Get(p.TenantID, func() (DashboardData, error) { return h.buildDashboard(ctx, p.TenantID) })
+	// La caché desliga el cálculo de esta petición, le pone tiempo límite y
+	// deja de esperar si esta petición se cancela (ver platform/cache).
+	out, err := h.cache.Get(r.Context(), p.TenantID, func(ctx context.Context) (DashboardData, error) {
+		return h.buildDashboard(ctx, p.TenantID)
+	})
 	if err != nil {
 		h.Fail(w, r, err)
 		return
