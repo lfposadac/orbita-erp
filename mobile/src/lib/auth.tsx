@@ -1,6 +1,6 @@
 import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { api, endSession, refreshSession, session, type AuthResponse, type MfaChallenge } from './api'
+import { api, type AuthResponse, type MfaChallenge } from './api'
 import { setCurrency } from './format'
 import type { Me } from './types'
 
@@ -23,18 +23,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
 
   const logout = useCallback(async () => {
-    await endSession()
+    await api.session.end()
     setMe(null)
     qc.clear()
   }, [qc])
 
   useEffect(() => {
-    session.onUnauthorized(() => void logout())
-    session
+    api.session.onLost(() => void logout())
+    api.session
       .load()
       .then(async (rt) => {
         // Al abrir la app solo hay refresh token: se cambia por un access token nuevo.
-        if (!rt || !(await refreshSession())) return session.clear()
+        if (!rt || !(await api.session.refresh())) return api.session.clear()
         const m = await api.get<Me>('/me')
         setCurrency(m.currency)
         setMe(m)
@@ -44,14 +44,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [logout])
 
   const start = useCallback(async (r: AuthResponse) => {
-    await session.save(r)
+    await api.session.save(r)
     setCurrency(r.user.currency)
     setMe(r.user)
   }, [])
 
   const login = useCallback(
     async (email: string, password: string) => {
-      const r = await api.login(email, password)
+      const r = await api.login({ email, password })
       if ('mfa_required' in r) return r
       await start(r)
       return null
