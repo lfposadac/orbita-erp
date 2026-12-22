@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"orbita/internal/platform/config"
 	"orbita/internal/platform/database"
@@ -549,4 +551,24 @@ func TestAssistantLimitsQuestionsPerUser(t *testing.T) {
 	// Otro usuario (otra empresa) no se ve afectado.
 	other := e.newTenant()
 	e.expect(e.do("POST", "/api/ai/chat", other, map[string]any{"messages": []map[string]string{{"role": "user", "content": "hola"}}}), 200)
+}
+
+// Un error del proveedor (con su mensaje y direcciones internas) no llega al
+// cliente: se registra en el log y se responde un mensaje genérico.
+func TestAssistantProviderErrorsAreNotLeaked(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprint(w, `{"error":{"message":"Invalid API key sk-live-123 for org-interna at 10.0.0.9"}}`)
+	}))
+	defer provider.Close()
+	e := setup(t, func(c *config.Config) { c.AIBaseURL, c.AIModel = provider.URL, "fake-model" })
+	tok := e.newTenant()
+
+	resp := e.do("POST", "/api/ai/chat", tok, map[string]any{"messages": []map[string]string{{"role": "user", "content": "hola"}}})
+	body := e.expect(resp, http.StatusBadGateway).obj()
+	require.Equal(t, "el proveedor de IA no respondió; intenta de nuevo en un momento", body["error"])
+	for _, secret := range []string{"sk-live", "org-interna", "10.0.0.9"} {
+		assert.NotContains(t, fmt.Sprint(body), secret)
+	}
 }

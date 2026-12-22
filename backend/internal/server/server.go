@@ -64,7 +64,9 @@ func New(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) *Server {
 func (s *Server) Handler() http.Handler {
 	base := httpx.Base{DB: s.db, Log: s.log}
 
-	var model *llm.Client
+	// Interfaz nil (no un *llm.Client nil) cuando la IA está apagada: así la
+	// comprobación h.ai == nil del asistente es confiable.
+	var model assistant.Chatter
 	if s.cfg.AIEnabled() {
 		model = llm.NewClient(s.cfg.AIBaseURL, s.cfg.AIAPIKey, s.cfg.AIModel, s.cfg.AITimeout)
 	}

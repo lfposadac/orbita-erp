@@ -173,5 +173,8 @@ func (c *Client) Run(ctx context.Context, msgs []Message, tools []Tool) (string,
 			steps = append(steps, step)
 		}
 	}
-	return "", steps, errors.New("el asistente no llegó a una respuesta; intenta con una pregunta más concreta")
+	return "", steps, ErrNoAnswer
 }
+
+// ErrNoAnswer: el modelo agotó las rondas de herramientas sin responder.
+var ErrNoAnswer = errors.New("el asistente no llegó a una respuesta; intenta con una pregunta más concreta")
