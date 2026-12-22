@@ -2,7 +2,7 @@
 # Se construye desde la raíz del repositorio (npm workspaces):
 #   docker build -f frontend/Dockerfile .
 # ---- build ----
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 # Solo los manifiestos primero: la capa de dependencias se reutiliza mientras no cambien.
 COPY package.json package-lock.json ./
