@@ -37,6 +37,7 @@ function fakeServer(clock: { now: number }) {
   let refreshDelayMs = 0
   let refreshFails = false
   let down = false
+  let streamBody: string | null = ''
 
   function issue(): AuthResponse {
     n++
@@ -73,6 +74,23 @@ function fakeServer(clock: { now: number }) {
     if (path === '/auth/login') return json(200, issue())
     if (path === '/boom') return json(500, {})
     if (path === '/conflict') return json(409, { error: 'el documento ya está facturado', code: 'already_invoiced' })
+    if (path === '/ai/chat/stream') {
+      const token = headers.get('Authorization')?.replace('Bearer ', '') ?? ''
+      if (!validAccess.has(token)) return json(401, { error: 'no autenticado' })
+      if (streamBody === null) return json(503, { error: 'el asistente está ocupado' })
+      // Fragmentos cortados en lugares arbitrarios, incluso a mitad de un evento.
+      const bytes = new TextEncoder().encode(streamBody)
+      const cuts = [0, 7, 30, 31, 64, 100, bytes.length].filter((n, i, a) => n <= bytes.length && a.indexOf(n) === i)
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            for (let i = 1; i < cuts.length; i++) c.enqueue(bytes.slice(cuts[i - 1], cuts[i]))
+            c.close()
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+      )
+    }
 
     const token = headers.get('Authorization')?.replace('Bearer ', '') ?? ''
     if (!validAccess.has(token)) return json(401, { error: 'no autenticado' })
@@ -94,6 +112,9 @@ function fakeServer(clock: { now: number }) {
     },
     set down(v: boolean) {
       down = v
+    },
+    set streamBody(v: string | null) {
+      streamBody = v
     },
   }
 }
@@ -261,6 +282,69 @@ describe('peticiones y errores', () => {
     env.server.down = true
     const err = (await env.client.wake().catch((e: unknown) => e)) as ApiError
     expect(err).toMatchObject({ status: 0, message: 'sin conexión' })
+  })
+})
+
+const sse = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+
+describe('asistente en streaming', () => {
+  const question = { messages: [{ role: 'user' as const, content: '¿Cuánto vendí?' }] }
+
+  it('entrega texto, descartes y herramientas en orden y resuelve con la respuesta completa', async () => {
+    const env = setup()
+    await env.client.session.save(env.server.issue())
+    env.server.streamBody =
+      sse('delta', { text: 'Déjame ' }) +
+      sse('reset', {}) +
+      sse('step', { tool: 'resumen_ventas', args: { desde: '2026-12-01' }, ok: true }) +
+      sse('delta', { text: 'Vendiste ' }) +
+      sse('delta', { text: '$ 1.000.' }) +
+      sse('done', { answer: 'Vendiste $ 1.000.', steps: [{ tool: 'resumen_ventas', args: {}, ok: true }] })
+
+    const seen: string[] = []
+    const res = await env.client.chatStream(question, {
+      onDelta: (t) => seen.push(`delta:${t}`),
+      onReset: () => seen.push('reset'),
+      onStep: (s) => seen.push(`step:${s.tool}`),
+    })
+
+    expect(seen).toEqual(['delta:Déjame ', 'reset', 'step:resumen_ventas', 'delta:Vendiste ', 'delta:$ 1.000.'])
+    expect(res.answer).toBe('Vendiste $ 1.000.')
+    const call = env.server.calls.find((c) => c.path === '/ai/chat/stream')
+    expect(call).toMatchObject({ method: 'POST', auth: 'Bearer a1', body: question })
+  })
+
+  it('un evento de error se lanza como ApiError con el mensaje del servidor', async () => {
+    const env = setup()
+    await env.client.session.save(env.server.issue())
+    env.server.streamBody = sse('step', { tool: 'x', args: {}, ok: false }) + sse('error', { error: 'el proveedor de IA no respondió' })
+    const err = await env.client.chatStream(question).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err).toMatchObject({ status: 502, message: 'el proveedor de IA no respondió' })
+  })
+
+  it('los errores antes del flujo conservan su código HTTP', async () => {
+    const env = setup()
+    await env.client.session.save(env.server.issue())
+    env.server.streamBody = null
+    const err = await env.client.chatStream(question).catch((e: unknown) => e)
+    expect(err).toMatchObject({ status: 503, message: 'el asistente está ocupado' })
+  })
+
+  it('renueva el token tras un 401 y reintenta', async () => {
+    const env = setup()
+    await env.client.session.save(env.server.issue())
+    env.server.revokeAccess()
+    env.server.streamBody = sse('done', { answer: 'ok', steps: [] })
+    expect((await env.client.chatStream(question)).answer).toBe('ok')
+    expect(env.server.refreshCalls()).toBe(1)
+  })
+
+  it('un flujo que se corta sin done es un error', async () => {
+    const env = setup()
+    await env.client.session.save(env.server.issue())
+    env.server.streamBody = sse('delta', { text: 'a medias' })
+    await expect(env.client.chatStream(question)).rejects.toMatchObject({ status: 502, message: 'Error 502' })
   })
 })
 
