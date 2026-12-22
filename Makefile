@@ -37,7 +37,8 @@ lint: ## go vet + eslint + typecheck
 
 security: ## gosec (SAST) + govulncheck (CVE en dependencias)
 	cd backend && go run github.com/securego/gosec/v2/cmd/gosec@latest -quiet ./... && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
-	cd frontend && npm audit --omit=dev
+	cd frontend && node ../scripts/npm-audit.mjs
+	cd mobile && node ../scripts/npm-audit.mjs
 
 build: ## Compila backend y frontend
 	cd backend && go build -o bin/orbita ./cmd/api
