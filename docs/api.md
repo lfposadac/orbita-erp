@@ -153,4 +153,5 @@ Los totales (`subtotal`, `tax_total`, `total`) los calcula PostgreSQL; el client
 | `GET` | `/dashboard` | KPIs, ventas de 6 meses, pipeline por etapa, top productos, stock bajo, vencidas, próximas actividades |
 | `GET` | `/ai/status` | `{enabled, model}` |
 | `POST` | `/ai/chat` | `{messages: [{role: user\|assistant, content}]}` (máx. 20). Devuelve `{answer, steps}`. Los mensajes con otros roles se descartan. |
+| `POST` | `/ai/chat/stream` | Igual, con la respuesta en Server-Sent Events: `step`, `delta`, `reset`, `done`, `error` ([detalle](ai-assistant.md#respuesta-en-streaming)). |
 | `GET` | `/health` | Público. `200` si la base de datos responde. |

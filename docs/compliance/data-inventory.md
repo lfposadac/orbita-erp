@@ -13,6 +13,7 @@ Registro de actividades de tratamiento (RGPD art. 30; base para el Registro Naci
 | Códigos de recuperación | `mfa_recovery_codes` | Recuperar acceso | Contrato | Hasta desactivar MFA o regenerar | SHA-256; un solo uso |
 | Sesiones | `refresh_tokens` | Mantener la sesión | Contrato | 1 día después de vencer | Solo hash SHA-256 |
 | IP, navegador, fecha y resultado de accesos y acciones | `audit_log` (`ip`, `user_agent`) | Seguridad y auditoría | Interés legítimo / deber de seguridad | 730 días (configurable) | Solo inserción; visible a dueños y administradores de la misma empresa |
+| Uso del asistente de IA | Log de la API (`ai chat`, `ai tool`) | Costo, latencia y abuso | Interés legítimo | Lo que retenga el agregador de logs | Solo identificadores (empresa, usuario, petición), herramientas, duración y tokens; nunca la pregunta ni la respuesta |
 | Consentimientos | `consents` | Prueba de la autorización | Obligación legal | Mientras exista la cuenta | Solo inserción por versión |
 | Idioma | Navegador (`orbita.lang`) o teléfono | Preferencia | Necesario | Hasta que la persona lo borre | No sale del dispositivo |
 
