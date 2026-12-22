@@ -250,8 +250,17 @@ Reglas:
 
 	answer, steps, err := h.ai.Run(r.Context(), msgs, h.safeTools(h.assistantTools(p.TenantID)))
 	if err != nil {
-		h.Log.Warn("ai chat", "err", err)
-		httpx.Error(w, http.StatusBadGateway, err.Error())
+		switch {
+		case r.Context().Err() != nil:
+			return // el cliente se fue: no hay a quién responder
+		case errors.Is(err, llm.ErrNoAnswer):
+			httpx.Error(w, http.StatusBadGateway, "el asistente no llegó a una respuesta; intenta con una pregunta más concreta")
+		default:
+			// El detalle (mensaje del proveedor, direcciones internas) va al log,
+			// no al cliente.
+			h.Log.Warn("ai chat", "err", err)
+			httpx.Error(w, http.StatusBadGateway, "el proveedor de IA no respondió; intenta de nuevo en un momento")
+		}
 		return
 	}
 	if strings.TrimSpace(answer) == "" {
