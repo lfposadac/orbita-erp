@@ -21,6 +21,14 @@ updates:
         update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
       - dependency-name: "react-dom"
         update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+      # La app usa la config de ESLint de Expo, que aún pide ESLint 9; TypeScript
+      # sigue la versión que recomienda el SDK de Expo.
+      - dependency-name: "eslint"
+        update-types: [version-update:semver-major]
+      - dependency-name: "typescript"
+        update-types: [version-update:semver-major]
+      - dependency-name: "react-native-svg"
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
     groups: { npm: { patterns: ["*"], update-types: [minor, patch] } }
   - package-ecosystem: docker
     directories: [/backend, /frontend]
