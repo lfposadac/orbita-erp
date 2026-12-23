@@ -16,5 +16,6 @@ Cada ADR documenta una decisión importante: el contexto, lo que se decidió, la
 | [0010](0010-mfa-totp.md) | Verificación en dos pasos con TOTP y secretos cifrados | Aceptada |
 | [0011](0011-privacidad-y-documentos-legales.md) | Privacidad por diseño y documentos legales versionados | Aceptada |
 | [0012](0012-contrato-openapi.md) | Contrato OpenAPI y cliente compartido para la web y la app | Aceptada |
+| [0013](0013-compras-y-costo-promedio.md) | Compras: proveedor como contacto y costo promedio ponderado | Aceptada |
 
 Para una decisión nueva, copia la estructura de cualquier ADR con el siguiente número. Un ADR aceptado no se edita: si la decisión cambia, se escribe otro que lo reemplace.

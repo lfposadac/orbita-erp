@@ -147,6 +147,18 @@ curl -s localhost:8080/api/documents -H "Authorization: Bearer $TOKEN" -H 'Conte
 
 Los totales (`subtotal`, `tax_total`, `total`) los calcula PostgreSQL; el cliente nunca los envía.
 
+## Compras
+
+| Método | Ruta | Notas |
+| --- | --- | --- |
+| `GET` | `/purchases` | `status=draft\|sent\|partial\|received\|cancelled`, `supplier_id`, `q` (número o proveedor) |
+| `POST` | `/purchases` | `{supplier_id, expected_date, notes, lines: [{product_id, qty, unit_cost, tax_rate, description}]}`. Sin `unit_cost` toma el costo del producto; sin `tax_rate`, su IVA. Crea un borrador `OC-00001`. |
+| `GET` | `/purchases/{id}` | Incluye `lines` con `received_qty` |
+| `PUT` | `/purchases/{id}` | Reemplaza proveedor, fechas, notas y líneas. Solo en borrador. |
+| `PATCH` | `/purchases/{id}/status` | `{status: sent\|draft}` |
+| `POST` | `/purchases/{id}/receive` | `{lines: [{line_id, qty}]}`; sin cuerpo recibe todo lo pendiente. Suma stock, registra el movimiento y recalcula el costo promedio ([ADR 0013](adr/0013-compras-y-costo-promedio.md)). `400` si se recibe más de lo pendiente. |
+| `POST` | `/purchases/{id}/cancel` | Solo si no ha llegado nada |
+
 ## Reportes y asistente
 
 | Método | Ruta | Notas |

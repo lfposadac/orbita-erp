@@ -5,6 +5,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 ## [Sin publicar]
 
 ### Agregado
+- **Compras y proveedores:** órdenes de compra (borrador → enviada → recibida parcial o total → anulada) en la web, con recepción por línea que suma inventario, deja el número de la orden en el kardex y recalcula el costo promedio ponderado ([ADR 0013](docs/adr/0013-compras-y-costo-promedio.md)). Migración `008`; la demo trae proveedores y órdenes en cada estado.
 - **Pruebas de seguridad en el CI:** fuzzing de Go (validadores, reglas de negocio y streaming de IA) y DAST con OWASP ZAP contra el stack completo, pasivo en la web y activo con sesión en la API.
 - **Métricas de Prometheus** (`METRICS_ADDR`, puerto aparte): peticiones y latencia por ruta, pool de PostgreSQL, y preguntas, herramientas, duración y tokens del asistente. Guía de consultas y alertas en `docs/observability.md`.
 
