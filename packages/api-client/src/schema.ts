@@ -38,6 +38,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/demo/visit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Solo con DEMO_MODE. La pantalla de inicio de la demo avisa que se abrió; se suma a los
+         *     totales del día sin cookies ni IP guardada (huella HMAC que se borra al cambiar de día).
+         */
+        post: operations["demoVisit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/signup": {
         parameters: {
             query?: never;
@@ -1181,12 +1201,19 @@ export interface components {
         DemoDay: {
             /** Format: date */
             day: string;
+            /** @description Entradas con la cuenta demo. */
             logins: number;
+            /** @description Personas distintas que entraron. */
             visitors: number;
+            /** @description Veces que se abrió la pantalla de inicio. */
+            opens: number;
+            /** @description Personas distintas que la abrieron. */
+            open_visitors: number;
         };
         DemoStats: {
             days: components["schemas"]["DemoDay"][];
             logins: number;
+            opens: number;
         };
     };
     responses: {
@@ -1342,6 +1369,25 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DemoStats"];
                 };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    demoVisit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Contado. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: components["responses"]["Error"];
         };

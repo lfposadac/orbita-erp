@@ -303,6 +303,11 @@ export function createApiClient(opts: ClientOptions) {
     del: (path: string, body?: unknown) => request<void>('DELETE', path, body),
     /** El plan gratuito de Render tarda ~1 min en despertar: este ping espera hasta 2 min. */
     wake: () => raw<{ status: string }>('GET', '/health', undefined, null, 120_000),
+    /**
+     * Solo en la demo pública: avisa que se abrió la pantalla de inicio (conteo
+     * anónimo por día, sin cookies). Nunca falla: fuera de la demo responde 404.
+     */
+    demoOpened: () => raw<void>('POST', '/demo/visit', undefined, null, 10_000).catch(() => undefined),
     /** Login y registro no llevan token. El login puede pedir el segundo factor. */
     login: (body: LoginRequest) => raw<AuthResponse | MfaChallenge>('POST', '/auth/login', body, null),
     signup: (body: SignupRequest) => raw<AuthResponse | MfaChallenge>('POST', '/auth/signup', body, null),
