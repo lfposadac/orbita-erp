@@ -161,21 +161,21 @@ func seed(ctx context.Context, c *client, pool *pgxpool.Pool) {
 
 	// ---- clientes
 	companies := []struct{ name, nit, city, source string }{
-		{"Constructora Altamira S.A.S.", "900123456-1", "Medellín", "referido"},
-		{"Clínica Santa Lucía", "900234567-2", "Bogotá", "web"},
-		{"Colegio Los Robles", "800345678-3", "Envigado", "feria"},
-		{"Logística Pacífico S.A.S.", "901456789-4", "Cali", "web"},
-		{"Agencia Creativa Nómada", "901567890-5", "Medellín", "redes"},
-		{"Café Origen", "901678901-6", "Pereira", "referido"},
-		{"Rivera & Asociados Abogados", "900789012-7", "Bogotá", "referido"},
-		{"Hotel Mirador del Valle", "900890123-8", "Cali", "llamada"},
-		{"Farmacias Vida", "800901234-9", "Barranquilla", "web"},
-		{"Inmobiliaria Horizonte", "901012345-0", "Bucaramanga", "redes"},
-		{"Universidad Tecnológica del Norte", "890123456-1", "Barranquilla", "licitación"},
-		{"Transportes El Cóndor", "900112233-4", "Medellín", "llamada"},
-		{"Estudio Contable Gómez", "901223344-5", "Bogotá", "referido"},
+		{"Constructora Altamira S.A.S.", "900123456-8", "Medellín", "referido"},
+		{"Clínica Santa Lucía", "900234567-3", "Bogotá", "web"},
+		{"Colegio Los Robles", "800345678-6", "Envigado", "feria"},
+		{"Logística Pacífico S.A.S.", "901456789-8", "Cali", "web"},
+		{"Agencia Creativa Nómada", "901567890-0", "Medellín", "redes"},
+		{"Café Origen", "901678901-1", "Pereira", "referido"},
+		{"Rivera & Asociados Abogados", "900789012-1", "Bogotá", "referido"},
+		{"Hotel Mirador del Valle", "900890123-1", "Cali", "llamada"},
+		{"Farmacias Vida", "800901234-5", "Barranquilla", "web"},
+		{"Inmobiliaria Horizonte", "901012345-6", "Bucaramanga", "redes"},
+		{"Universidad Tecnológica del Norte", "890123456-2", "Barranquilla", "licitación"},
+		{"Transportes El Cóndor", "900112233-5", "Medellín", "llamada"},
+		{"Estudio Contable Gómez", "901223344-4", "Bogotá", "referido"},
 		{"Fundación Semillas", "900334455-6", "Medellín", "feria"},
-		{"Textiles Andinos S.A.", "890445566-7", "Itagüí", "web"},
+		{"Textiles Andinos S.A.", "890445566-6", "Itagüí", "web"},
 	}
 	people := []string{"Laura Restrepo", "Juan Pablo Arango", "Natalia Cárdenas", "Felipe Ospina", "Daniela Vélez",
 		"Mateo Herrera", "Sara Montoya", "Tomás Zapata", "Isabela Duque", "Sebastián Rojas", "Manuela Pérez", "Julián Castaño"}
@@ -280,9 +280,9 @@ func seed(ctx context.Context, c *client, pool *pgxpool.Pool) {
 	}
 	var supplierIDs []string
 	for i, s := range []struct{ name, nit, city string }{
-		{"Mayorista Tecnológico del Caribe S.A.S.", "901998877-1", "Barranquilla"},
-		{"Distribuidora Periféricos Andes", "900887766-2", "Bogotá"},
-		{"Importaciones Redes y Energía", "901776655-3", "Medellín"},
+		{"Mayorista Tecnológico del Caribe S.A.S.", "901998877-3", "Barranquilla"},
+		{"Distribuidora Periféricos Andes", "900887766-4", "Bogotá"},
+		{"Importaciones Redes y Energía", "901776655-2", "Medellín"},
 	} {
 		out := c.must("POST", "/api/contacts", obj{"kind": "company", "name": s.name, "tax_id": s.nit, "city": s.city,
 			"email": fmt.Sprintf("ventas%d@proveedor.ejemplo.com", i+1), "tags": []string{"proveedor"}})
@@ -338,6 +338,27 @@ func seed(ctx context.Context, c *client, pool *pgxpool.Pool) {
 			if over := p["stock"].(float64) - p["min_stock"].(float64) + 2; over > 0 {
 				_, _ = c.call("POST", "/api/products/"+p["id"].(string)+"/adjust", obj{"qty": -over, "reason": "merma / ajuste de inventario"})
 			}
+		}
+	}
+
+	// ---- facturación electrónica, en el ambiente de pruebas de la DIAN con su
+	// resolución y clave técnica públicas del set de habilitación. Las facturas
+	// electrónicas se emiten hoy (el CUFE lleva la fecha y hora de emisión);
+	// una queda sin emitir para probar el botón.
+	c.must("PUT", "/api/einvoicing/profile", obj{
+		"nit": "901888777", "dv": "3", "legal_name": "Andina Tech Supply S.A.S.", "person_type": 1, "tax_level_codes": "O-13;O-15",
+		"address": "Cra 43A # 7-50, oficina 1201", "city": "Medellín", "city_code": "05001", "department": "Antioquia",
+		"department_code": "05", "postal_code": "050021", "email": "facturacion@andinatech.example", "environment": "test",
+	})
+	c.must("POST", "/api/einvoicing/resolutions", obj{
+		"resolution_number": "18760000001", "prefix": "SETP", "from_number": 990000000, "to_number": 995000000,
+		"valid_from": "2019-01-19", "valid_to": "2030-01-19", "technical_key": "fc8eac422eba16e22ffd8c6f94b3f40a6e38162c",
+	})
+	for k := range 3 {
+		order := c.must("POST", "/api/documents", obj{"kind": "order", "contact_id": customerIDs[k], "lines": randomLines()})
+		inv := c.must("POST", "/api/documents/"+order["id"].(string)+"/convert", obj{"due_days": 30})
+		if k < 2 {
+			c.must("POST", "/api/documents/"+inv["id"].(string)+"/einvoice", obj{})
 		}
 	}
 
