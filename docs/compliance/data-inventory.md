@@ -23,10 +23,10 @@ Registro de actividades de tratamiento (RGPD art. 30; base para el Registro Naci
 
 | Dato | Tabla | Finalidad | Retención | Protección |
 | --- | --- | --- | --- | --- |
-| Inicios de sesión y visitantes distintos por día | `demo_visits` | Saber si la demo se usa | 365 días | Solo totales |
+| Aperturas de la demo, inicios de sesión y personas distintas por día | `demo_visits` | Saber si la demo se usa y cuántos la abren sin entrar | 365 días | Solo totales |
 | Huella del visitante (HMAC-SHA256 de fecha + IP con clave del servidor) | `demo_visitors` | No contar dos veces a la misma persona el mismo día | Se borra al cambiar de día | Irreversible sin la clave; no guarda la IP |
 
-Consulta pública de los totales: `GET /api/demo/stats` (solo con `DEMO_MODE`).
+Las aperturas las avisa la pantalla de inicio con `POST /api/demo/visit`, sin cookies ni almacenamiento en el navegador. Consulta pública de los totales: `GET /api/demo/stats` (solo con `DEMO_MODE`).
 
 ## Órbita como encargado: datos que registra cada empresa
 
