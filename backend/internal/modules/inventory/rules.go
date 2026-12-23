@@ -16,7 +16,7 @@ const maxAdjustment = 1e9
 // normalizeAdjustment valida la cantidad de un ajuste manual (positiva entra,
 // negativa sale) y pone un motivo por defecto.
 func normalizeAdjustment(qty float64, reason string) (string, error) {
-	if qty == 0 || qty > maxAdjustment || qty < -maxAdjustment {
+	if qty == 0 || !httpx.InRange(qty, -maxAdjustment, maxAdjustment) {
 		return "", httpx.Errf(http.StatusBadRequest, "la cantidad debe ser distinta de cero")
 	}
 	reason = httpx.Trim(reason, 120)
@@ -32,7 +32,7 @@ func checkAdjustment(stock, qty float64, track bool) error {
 	if !track {
 		return httpx.Errf(http.StatusBadRequest, "este producto no controla inventario")
 	}
-	if stock+qty < 0 {
+	if !(stock+qty >= 0) {
 		return httpx.Errf(http.StatusConflict, fmt.Sprintf("el stock quedaría negativo (disponible %.2f)", stock))
 	}
 	return nil

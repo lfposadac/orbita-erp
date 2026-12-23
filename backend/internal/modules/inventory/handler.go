@@ -81,13 +81,13 @@ func validateProduct(req *productReq, defaultTax float64) error {
 	if req.SKU == "" || req.Name == "" {
 		return httpx.Errf(http.StatusBadRequest, "SKU y nombre son obligatorios")
 	}
-	if req.UnitPrice < 0 || req.Cost < 0 || req.MinStock < 0 || req.InitialQty < 0 || req.UnitPrice > 1e12 {
+	if !httpx.InRange(req.UnitPrice, 0, 1e12) || !httpx.InRange(req.Cost, 0, 1e12) || !httpx.InRange(req.MinStock, 0, 1e9) || !httpx.InRange(req.InitialQty, 0, 1e9) {
 		return httpx.Errf(http.StatusBadRequest, "precios y cantidades no pueden ser negativos")
 	}
 	if req.TaxRate == nil {
 		req.TaxRate = &defaultTax
 	}
-	if *req.TaxRate < 0 || *req.TaxRate > 100 {
+	if !httpx.InRange(*req.TaxRate, 0, 100) {
 		return httpx.Errf(http.StatusBadRequest, "IVA inválido")
 	}
 	t := true

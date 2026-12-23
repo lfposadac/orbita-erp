@@ -54,7 +54,7 @@ func normalizeDeal(d *dealReq, defaultOwner string) error {
 	if d.Title == "" {
 		return httpx.Errf(http.StatusBadRequest, "el título es obligatorio")
 	}
-	if d.Value < 0 || d.Value > maxValue {
+	if !httpx.InRange(d.Value, 0, maxValue) {
 		return httpx.Errf(http.StatusBadRequest, "valor inválido")
 	}
 	if d.ExpectedClose != nil && *d.ExpectedClose != "" {

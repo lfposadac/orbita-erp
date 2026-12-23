@@ -81,10 +81,10 @@ func checkLineCount(n int) error {
 // n es el número de línea que ve la persona (desde 1).
 func checkLineInput(n int, l *lineReq) error {
 	l.Description = httpx.Trim(l.Description, maxDescription)
-	if l.Qty <= 0 || l.Qty > maxQty {
+	if !(l.Qty > 0 && l.Qty <= maxQty) { // también rechaza NaN
 		return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: la cantidad debe ser mayor que cero", n))
 	}
-	if l.DiscountPct < 0 || l.DiscountPct > 100 {
+	if !httpx.InRange(l.DiscountPct, 0, 100) {
 		return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: descuento inválido", n))
 	}
 	if l.ProductID != nil && *l.ProductID == "" {
@@ -127,14 +127,14 @@ func completeLine(n int, l *lineReq, prod *productDefaults, defaultTax float64) 
 	if l.Description == "" {
 		return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: falta la descripción", n))
 	}
-	if l.UnitPrice == nil || *l.UnitPrice < 0 || *l.UnitPrice > maxPrice {
+	if l.UnitPrice == nil || !httpx.InRange(*l.UnitPrice, 0, maxPrice) {
 		return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: precio inválido", n))
 	}
 	if l.TaxRate == nil {
 		tax := defaultTax
 		l.TaxRate = &tax
 	}
-	if *l.TaxRate < 0 || *l.TaxRate > 100 {
+	if !httpx.InRange(*l.TaxRate, 0, 100) {
 		return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: IVA inválido", n))
 	}
 	return nil
@@ -219,6 +219,9 @@ func cancellationFor(kind, status, number string) (cancellation, error) {
 
 // normalizePayment redondea el monto a centavos y valida el método.
 func normalizePayment(amount float64, method string) (float64, string, error) {
+	if !httpx.InRange(amount, 0, maxPrice) {
+		return 0, "", httpx.Errf(http.StatusBadRequest, "el monto debe ser mayor que cero")
+	}
 	amount = httpx.Round2(amount)
 	if amount <= 0 {
 		return 0, "", httpx.Errf(http.StatusBadRequest, "el monto debe ser mayor que cero")
