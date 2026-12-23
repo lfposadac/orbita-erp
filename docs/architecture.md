@@ -24,6 +24,7 @@ orbita-erp/
 │       │   ├── crm/        # contactos, pipeline, actividades
 │       │   ├── inventory/  # productos y kardex
 │       │   ├── sales/      # cotización → pedido → factura → pagos
+│       │   ├── purchases/  # órdenes de compra y recepción
 │       │   ├── reports/    # consultas analíticas y tablero
 │       │   └── assistant/  # asistente de IA con herramientas de solo lectura
 │       └── server/         # router, autenticación, autorización, montaje de módulos
@@ -56,11 +57,12 @@ flowchart TD
   assistant --> reports & crm & llm
   reports --> crm
   sales --> inventory
+  purchases --> inventory
   platform -.no depende de.-> modules
 ```
 
 1. `platform` no conoce a ningún módulo.
-2. Los módulos dependen de `platform` y, solo cuando hay una relación de negocio real, de otro módulo a través de funciones exportadas (`sales` usa `inventory.MoveStock`; `assistant` usa las consultas de `reports`). No hay dependencias circulares; el compilador de Go las prohíbe.
+2. Los módulos dependen de `platform` y, solo cuando hay una relación de negocio real, de otro módulo a través de funciones exportadas (`sales` usa `inventory.MoveStock` y `purchases` usa `inventory.ReceiveStock`; `assistant` usa las consultas de `reports`). No hay dependencias circulares; el compilador de Go las prohíbe.
 3. Cada módulo expone un `Handler` con `Routes(chi.Router)`. El servidor solo los monta; no conoce sus detalles.
 4. Estas reglas se verifican en cada `go test`: `internal/architecture_test.go` lee los imports con `go/parser` y falla si un módulo importa otro que no tiene permitido, si `platform` importa algo de arriba o si aparece un ciclo.
 
@@ -140,6 +142,10 @@ erDiagram
   documents ||--o{ payments : "factura recibe"
   products ||--o{ stock_movements : kardex
   documents ||--o{ stock_movements : "pedido genera"
+  contacts ||--o{ purchase_orders : "proveedor"
+  purchase_orders ||--o{ purchase_order_lines : contiene
+  products ||--o{ purchase_order_lines : ""
+  purchase_orders ||--o{ stock_movements : "recepción genera"
   tenants ||--o{ audit_log : registra
 ```
 
