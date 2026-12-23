@@ -131,17 +131,19 @@ func (h *Handler) exportMe(w http.ResponseWriter, r *http.Request) {
 
 // exportTables: consulta de cada tabla de negocio de una empresa.
 var exportTables = map[string]string{
-	"contacts":        `SELECT * FROM contacts WHERE tenant_id=$1`,
-	"pipeline_stages": `SELECT * FROM pipeline_stages WHERE tenant_id=$1`,
-	"deals":           `SELECT * FROM deals WHERE tenant_id=$1`,
-	"activities":      `SELECT * FROM activities WHERE tenant_id=$1`,
-	"products":        `SELECT * FROM products WHERE tenant_id=$1`,
-	"documents":       `SELECT * FROM documents WHERE tenant_id=$1`,
-	"document_lines":  `SELECT l.* FROM document_lines l JOIN documents d ON d.id=l.document_id WHERE d.tenant_id=$1`,
-	"payments":        `SELECT * FROM payments WHERE tenant_id=$1`,
-	"stock_movements": `SELECT * FROM stock_movements WHERE tenant_id=$1`,
-	"doc_sequences":   `SELECT * FROM doc_sequences WHERE tenant_id=$1`,
-	"audit_log":       `SELECT * FROM audit_log WHERE tenant_id=$1`,
+	"contacts":             `SELECT * FROM contacts WHERE tenant_id=$1`,
+	"pipeline_stages":      `SELECT * FROM pipeline_stages WHERE tenant_id=$1`,
+	"deals":                `SELECT * FROM deals WHERE tenant_id=$1`,
+	"activities":           `SELECT * FROM activities WHERE tenant_id=$1`,
+	"products":             `SELECT * FROM products WHERE tenant_id=$1`,
+	"documents":            `SELECT * FROM documents WHERE tenant_id=$1`,
+	"document_lines":       `SELECT l.* FROM document_lines l JOIN documents d ON d.id=l.document_id WHERE d.tenant_id=$1`,
+	"payments":             `SELECT * FROM payments WHERE tenant_id=$1`,
+	"stock_movements":      `SELECT * FROM stock_movements WHERE tenant_id=$1`,
+	"purchase_orders":      `SELECT * FROM purchase_orders WHERE tenant_id=$1`,
+	"purchase_order_lines": `SELECT l.* FROM purchase_order_lines l JOIN purchase_orders o ON o.id=l.order_id WHERE o.tenant_id=$1`,
+	"doc_sequences":        `SELECT * FROM doc_sequences WHERE tenant_id=$1`,
+	"audit_log":            `SELECT * FROM audit_log WHERE tenant_id=$1`,
 }
 
 // exportTenant entrega todos los datos de la empresa en JSON (portabilidad;
