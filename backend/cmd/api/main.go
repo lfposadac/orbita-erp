@@ -21,6 +21,7 @@ import (
 	"orbita/internal/modules/identity"
 	"orbita/internal/platform/config"
 	"orbita/internal/platform/database"
+	"orbita/internal/platform/metrics"
 	"orbita/internal/platform/session"
 	"orbita/internal/server"
 )
@@ -83,22 +84,40 @@ func run(log *slog.Logger) error {
 		log.Info("empresa demo recreada", "email", demo.Email, "ms", time.Since(start).Milliseconds())
 	}
 
+	app := server.New(cfg, pool, log)
+	var metricsSrv *http.Server
+	if cfg.MetricsAddr != "" {
+		m := metrics.New()
+		m.RegisterPool(pool)
+		app.WithMetrics(m)
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", m.Handler())
+		metricsSrv = &http.Server{Addr: cfg.MetricsAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(cfg, pool, log).Handler(),
+		Handler:           app.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      cfg.AITimeout + 15*time.Second, // el chat de IA puede tardar
 		IdleTimeout:       120 * time.Second,
 	}
 
-	errCh := make(chan error, 1)
+	errCh := make(chan error, 2)
+	if metricsSrv != nil {
+		go func() {
+			log.Info("métricas escuchando", "addr", cfg.MetricsAddr)
+			if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errCh <- fmt.Errorf("servidor de métricas: %w", err)
+			}
+		}()
+	}
 	go func() {
 		log.Info("api escuchando", "addr", cfg.Addr, "ai", cfg.AIEnabled(), "model", cfg.AIModel)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
-		close(errCh)
 	}()
 
 	select {
@@ -110,6 +129,9 @@ func run(log *slog.Logger) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	err = srv.Shutdown(shutdownCtx)
+	if metricsSrv != nil {
+		err = errors.Join(err, metricsSrv.Shutdown(shutdownCtx))
+	}
 	bg.Wait() // ctx ya está cancelado: la purga termina en cuanto ve ctx.Done()
 	return err
 }

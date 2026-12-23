@@ -33,6 +33,14 @@ type Handler struct {
 	// responde «ocupado» en lugar de encolar peticiones de hasta 90 s que
 	// agotarían conexiones y la cuota del proveedor.
 	slots chan struct{}
+	// Metrics recibe cada llamada y herramienta (opcional; nil = sin métricas).
+	Metrics Recorder
+}
+
+// Recorder registra métricas del asistente sin contenido de la conversación.
+type Recorder interface {
+	AICall(model, outcome string, streamed bool, d time.Duration, promptTokens, completionTokens int)
+	AITool(tool string, known, ok bool, d time.Duration)
 }
 
 // Límites por defecto; AI_MAX_CONCURRENT ajusta los cupos simultáneos.
