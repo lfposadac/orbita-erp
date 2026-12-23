@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -231,11 +232,12 @@ func Nullable(s *string) any {
 	return *s
 }
 
-// Trim recorta espacios y limita la longitud en runas.
+// Trim recorta espacios y limita la longitud en runas. Si el corte cae justo
+// después de un espacio, también lo quita (lo encontró el fuzzing).
 func Trim(s string, max int) string {
 	s = strings.TrimSpace(s)
 	if r := []rune(s); len(r) > max {
-		s = string(r[:max])
+		s = strings.TrimRightFunc(string(r[:max]), unicode.IsSpace)
 	}
 	return s
 }
