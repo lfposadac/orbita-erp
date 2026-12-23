@@ -120,7 +120,7 @@ Las rutas de pruebas son relativas a `backend/internal/server/` salvo que se ind
 | 8.26 Requisitos de seguridad de aplicaciones | Implementado | Reglas fijas en `AGENTS.md` (multiempresa, IDOR, dinero, errores, asistente) |
 | 8.27 Arquitectura e ingeniería seguras | Implementado | Monolito modular, defensa en profundidad, mínimo privilegio, fallo cerrado (`docs/architecture.md`, `docs/security.md`) |
 | 8.28 Codificación segura | Implementado | Consultas parametrizadas, validación en el borde, límites de cuerpo y parámetros, errores sin detalles internos, gosec |
-| 8.29 Pruebas de seguridad | Implementado | Pruebas de integración de aislamiento, IDOR, MFA, repetición de códigos, sesiones, bitácora y privacidad, con PostgreSQL real y `-race` |
+| 8.29 Pruebas de seguridad | Implementado | Pruebas de integración de aislamiento, IDOR, MFA, repetición de códigos, sesiones, bitácora y privacidad, con PostgreSQL real y `-race`; fuzzing de validadores y del streaming de IA; DAST con OWASP ZAP (pasivo en la web, activo y con sesión en la API) en cada cambio |
 | 8.30 Desarrollo externalizado | Plantilla | Política de proveedores: mismos controles de CI para terceros |
 | 8.31 Separación de entornos | Implementado | `APP_ENV`, bases separadas para desarrollo, pruebas y demo; la producción rechaza el modo demo |
 | 8.32 Gestión de cambios | Implementado | PR + CI obligatorios; migraciones numeradas e inmutables; [policies/change-management.md](policies/change-management.md) |

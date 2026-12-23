@@ -93,6 +93,15 @@ El estado de cada control frente a ISO/IEC 27002 y SOC 2 está en [compliance/](
 
 **Asistente de IA**: ver la tabla de riesgos en [ai-assistant.md](ai-assistant.md#seguridad).
 
+## Pruebas de seguridad automáticas
+
+Además de las pruebas de integración (aislamiento, IDOR, roles, MFA, sesiones, concurrencia) y del análisis estático, el CI ataca la aplicación:
+
+- **Fuzzing de Go** (`scripts/fuzz.sh`, job `fuzz`): validadores (`Trim`, correo, UUID, rangos, redondeo), reglas de ventas, CRM e inventario, y el lector del streaming del proveedor de IA reciben entradas aleatorias durante 15 s cada uno. Un caso que falle queda en `testdata/fuzz/` y se repite en cada `go test`. Lo que encontró al agregarlo:
+  - **NaN e infinitos pasaban las validaciones** de cantidades, precios, descuentos, IVA y ajustes de inventario, porque `v < 0 || v > max` es falso para NaN. JSON no transporta NaN, así que no era explotable desde la API, pero cada capa valida por su cuenta: ahora se usa `httpx.InRange`, que los rechaza.
+  - `httpx.Trim` podía dejar un espacio al final cuando el corte caía justo después de uno.
+- **DAST con OWASP ZAP** (job `dast`): levanta el stack de producción con `docker compose`, corre un escaneo pasivo con spider de la web y un escaneo **activo y con sesión** de cada operación de `docs/openapi.yaml`. Las reglas de [`.zap/rules.tsv`](../.zap/rules.tsv) definen qué rompe el CI (cabeceras de seguridad, inyección SQL y de comandos, XSS, path traversal, errores con detalles internos) y justifican cada excepción. Los reportes HTML y JSON quedan como artefacto del job y el conteo por riesgo en su resumen.
+
 ## Limitaciones conocidas y hoja de ruta
 
 Se documentan con honestidad para que nadie las descubra en producción:
@@ -111,4 +120,5 @@ Se documentan con honestidad para que nadie las descubra en producción:
 ```bash
 make test       # incluye pruebas de aislamiento, roles, concurrencia y asistente
 make security   # gosec + govulncheck + npm audit
+make fuzz       # fuzzing de Go (FUZZTIME=20s por prueba)
 ```
