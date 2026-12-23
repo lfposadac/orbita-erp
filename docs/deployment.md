@@ -95,6 +95,7 @@ Las migraciones nuevas se aplican al arrancar, cada una en su transacción. Haz 
 | `APP_ENV` | Recomendada | `production` valida la configuración al arrancar |
 | `AUDIT_RETENTION_DAYS` | No | Retención de la bitácora (730 por defecto; 0 = sin purga) |
 | `DB_STATEMENT_TIMEOUT` | No | Corta cualquier consulta que pase de este tiempo (30 s por defecto). Las migraciones no tienen límite |
+| `EINVOICE_PROVIDER` | No | Proveedor tecnológico de facturación electrónica. `none` (por defecto) genera número, CUFE y XML sin transmitirlos. Ver [facturación electrónica](einvoicing.md) |
 | `METRICS_ADDR` | No | Activa las métricas de Prometheus en ese puerto (p. ej. `:9090`), aparte del público. Ver [observabilidad](observability.md) |
 | `CLIENT_IP_HEADER` | Detrás de una CDN | Encabezado con la IP real que fija la plataforma y el cliente no puede falsificar (Render/Cloudflare: `True-Client-IP`). Sin él, la bitácora y los límites por IP ven la IP del proxy |
 

@@ -25,6 +25,7 @@ orbita-erp/
 │       │   ├── inventory/  # productos y kardex
 │       │   ├── sales/      # cotización → pedido → factura → pagos
 │       │   ├── purchases/  # órdenes de compra y recepción
+│       │   ├── einvoicing/ # facturación electrónica DIAN: CUFE, XML UBL, QR, resoluciones
 │       │   ├── reports/    # consultas analíticas y tablero
 │       │   └── assistant/  # asistente de IA con herramientas de solo lectura
 │       └── server/         # router, autenticación, autorización, montaje de módulos
@@ -62,7 +63,7 @@ flowchart TD
 ```
 
 1. `platform` no conoce a ningún módulo.
-2. Los módulos dependen de `platform` y, solo cuando hay una relación de negocio real, de otro módulo a través de funciones exportadas (`sales` usa `inventory.MoveStock` y `purchases` usa `inventory.ReceiveStock`; `assistant` usa las consultas de `reports`). No hay dependencias circulares; el compilador de Go las prohíbe.
+2. Los módulos dependen de `platform` y, solo cuando hay una relación de negocio real, de otro módulo a través de funciones exportadas (`sales` usa `inventory.MoveStock` y `purchases` usa `inventory.ReceiveStock`; `assistant` usa las consultas de `reports`). `einvoicing` no importa `sales`: lee las facturas por SQL y `sales` solo consulta si una factura ya es electrónica antes de anularla. No hay dependencias circulares; el compilador de Go las prohíbe.
 3. Cada módulo expone un `Handler` con `Routes(chi.Router)`. El servidor solo los monta; no conoce sus detalles.
 4. Estas reglas se verifican en cada `go test`: `internal/architecture_test.go` lee los imports con `go/parser` y falla si un módulo importa otro que no tiene permitido, si `platform` importa algo de arriba o si aparece un ciclo.
 
@@ -146,6 +147,10 @@ erDiagram
   purchase_orders ||--o{ purchase_order_lines : contiene
   products ||--o{ purchase_order_lines : ""
   purchase_orders ||--o{ stock_movements : "recepción genera"
+  tenants ||--o| einvoice_profiles : "datos fiscales"
+  tenants ||--o{ billing_resolutions : "numeración DIAN"
+  documents ||--o| einvoices : "factura electrónica"
+  billing_resolutions ||--o{ einvoices : numera
   tenants ||--o{ audit_log : registra
 ```
 
