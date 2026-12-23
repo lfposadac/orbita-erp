@@ -79,6 +79,7 @@ make up && docker compose run --rm api /seed && make e2e   # Playwright contra e
 | `frontend/src/lib/api.test.ts` | La web no envía cookies ni `Referer` y pide los errores en el idioma de la interfaz |
 | `frontend/src/i18n/i18n.test.ts`, `mobile/src/i18n/i18n.test.ts` | Idioma inicial (navegador o dispositivo, elección guardada), traducción con respaldo en español, variables, plurales, avisos de cambio y que cada traducción conserve las variables del original |
 | `frontend/e2e/sales-flow.spec.ts` | En Chromium contra nginx + API + PostgreSQL: cotización → pedido → factura → pago parcial, con totales, saldo y documentos relacionados. Corre en CI (job `e2e`) |
+| `*/fuzz_test.go` (`make fuzz`) | Fuzzing de validadores, reglas de negocio y del streaming de IA; los casos que fallen quedan en `testdata/fuzz/` |
 
 ## Calidad
 

@@ -4,6 +4,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Agregado
+- **Pruebas de seguridad en el CI:** fuzzing de Go (validadores, reglas de negocio y streaming de IA) y DAST con OWASP ZAP contra el stack completo, pasivo en la web y activo con sesión en la API.
+
+### Corregido
+- Las validaciones de cantidades, precios, descuentos, IVA y ajustes de inventario rechazan NaN e infinitos (encontrado con fuzzing; JSON no los transporta, pero cada capa valida por su cuenta).
+- `httpx.Trim` ya no deja un espacio final cuando el corte cae justo después de uno.
+
 ## [0.2.0] - 2026-12-22
 
 Seguridad (MFA, SOC 2 / ISO 27001), privacidad y documentos legales, español e inglés, app móvil con Expo, contrato OpenAPI con cliente compartido, asistente en streaming y pruebas en todas las capas.
