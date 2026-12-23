@@ -153,7 +153,7 @@ La seguridad no es una capa al final, está en el diseño:
 - **Sesiones con access token + refresh token:** JWT de 15 minutos solo en memoria y refresh token opaco que rota en cada uso; si alguien reutiliza uno viejo se revoca la sesión entera. Cerrar sesión la revoca en el servidor. bcrypt costo 12; el rol y el estado del usuario se releen en cada petición.
 - **Asistente de IA de solo lectura**, con el tenant fijado por el servidor (el modelo nunca elige de qué empresa consulta) y defensas contra inyección de prompts.
 - Rate limiting por IP real (no falsificable con cabeceras) y por cuenta, cabeceras de seguridad, CSP estricta y anti-clickjacking en web y app, límite de tamaño de peticiones, errores sin detalles internos, auditoría de cambios.
-- CI con `gosec` (SAST), `govulncheck`, `npm audit` y pruebas con detector de condiciones de carrera.
+- CI con `gosec` (SAST), `govulncheck`, `npm audit`, fuzzing de Go, DAST con OWASP ZAP y pruebas con detector de condiciones de carrera.
 
 Modelo de amenazas (STRIDE), controles y limitaciones conocidas: [docs/security.md](docs/security.md).
 
