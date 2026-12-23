@@ -25,6 +25,7 @@ var allowedModuleDeps = map[string][]string{
 	"crm":       {},
 	"inventory": {},
 	"sales":     {"inventory"},      // MoveStock al confirmar pedidos
+	"purchases": {"inventory"},      // ReceiveStock al recibir mercancía
 	"reports":   {"crm"},            // lecturas de actividades
 	"assistant": {"crm", "reports"}, // consultas de solo lectura
 }

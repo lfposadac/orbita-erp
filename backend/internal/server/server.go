@@ -19,6 +19,7 @@ import (
 	"orbita/internal/modules/crm"
 	"orbita/internal/modules/identity"
 	"orbita/internal/modules/inventory"
+	"orbita/internal/modules/purchases"
 	"orbita/internal/modules/reports"
 	"orbita/internal/modules/sales"
 	"orbita/internal/platform/auth"
@@ -95,6 +96,7 @@ func (s *Server) Handler() http.Handler {
 		crm.New(base),
 		inventory.New(base),
 		sales.New(base),
+		purchases.New(base),
 		rep,
 		ai,
 	}

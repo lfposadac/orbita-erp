@@ -680,6 +680,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/purchases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPurchases"];
+        put?: never;
+        post: operations["createPurchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchases/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get: operations["getPurchase"];
+        /** @description Solo borradores. Reemplaza las líneas. */
+        put: operations["updatePurchase"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchases/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Marcar como enviada (`draft` → `sent`) o volver a borrador (`sent` → `draft`). */
+        patch: operations["setPurchaseStatus"];
+        trace?: never;
+    };
+    "/purchases/{id}/receive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Registra mercancía recibida. Sin cuerpo (o sin líneas) recibe todo lo pendiente. Suma inventario con un
+         *     movimiento por línea, actualiza el costo promedio ponderado del producto y deja la orden `partial` o `received`.
+         */
+        post: operations["receivePurchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchases/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Solo borradores o enviadas; con mercancía recibida se corrige con un ajuste de inventario. */
+        post: operations["cancelPurchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dashboard": {
         parameters: {
             query?: never;
@@ -755,6 +850,73 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        PurchaseStatus: "draft" | "sent" | "partial" | "received" | "cancelled";
+        PurchaseLine: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            product_id: string;
+            sku: string;
+            description: string;
+            qty: number;
+            received_qty: number;
+            unit_cost: number;
+            tax_rate: number;
+            line_subtotal: number;
+            line_tax: number;
+        };
+        PurchaseOrder: {
+            /** Format: uuid */
+            id: string;
+            /** @example OC-00001 */
+            number: string;
+            status: components["schemas"]["PurchaseStatus"];
+            /** Format: uuid */
+            supplier_id: string;
+            supplier_name: string;
+            /** Format: date */
+            issue_date: string;
+            /** Format: date */
+            expected_date: string | null;
+            notes: string;
+            subtotal: number;
+            tax_total: number;
+            total: number;
+            /** Format: date-time */
+            created_at: string;
+            lines?: components["schemas"]["PurchaseLine"][];
+        };
+        PurchaseLineRequest: {
+            /** Format: uuid */
+            product_id: string;
+            /** @description Por omisión */
+            description?: string;
+            qty: number;
+            /** @description Por omisión */
+            unit_cost?: number | null;
+            /** @description Por omisión */
+            tax_rate?: number | null;
+        };
+        PurchaseOrderRequest: {
+            /**
+             * Format: uuid
+             * @description Cualquier contacto de la empresa.
+             */
+            supplier_id: string;
+            /** Format: date */
+            expected_date?: string | null;
+            notes?: string;
+            lines: components["schemas"]["PurchaseLineRequest"][];
+        };
+        ReceiveRequest: {
+            lines?: {
+                /** Format: uuid */
+                line_id: string;
+                /** @description Cero ignora la línea. */
+                qty: number;
+            }[];
+        };
         Error: {
             error: string;
             /** @description Código estable. Hoy: mfa_setup_required. */
@@ -1217,6 +1379,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description Orden de compra con sus líneas. */
+        PurchaseOrder: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["PurchaseOrder"];
+            };
+        };
         /** @description Error con mensaje para la persona. */
         Error: {
             headers: {
@@ -1302,6 +1473,11 @@ export interface components {
         Q: string;
     };
     requestBodies: {
+        PurchaseOrder: {
+            content: {
+                "application/json": components["schemas"]["PurchaseOrderRequest"];
+            };
+        };
         Contact: {
             content: {
                 "application/json": components["schemas"]["ContactRequest"];
@@ -2430,6 +2606,138 @@ export interface operations {
         responses: {
             201: components["responses"]["Document"];
             400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listPurchases: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["PurchaseStatus"];
+                supplier_id?: string;
+                /** @description Búsqueda de texto. */
+                q?: components["parameters"]["Q"];
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Órdenes de compra (sin líneas). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrder"][];
+                };
+            };
+        };
+    };
+    createPurchase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["PurchaseOrder"];
+        responses: {
+            201: components["responses"]["PurchaseOrder"];
+            400: components["responses"]["Error"];
+        };
+    };
+    getPurchase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["PurchaseOrder"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updatePurchase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["PurchaseOrder"];
+        responses: {
+            200: components["responses"]["PurchaseOrder"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    setPurchaseStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    status: "draft" | "sent";
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["PurchaseOrder"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    receivePurchase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReceiveRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["PurchaseOrder"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    cancelPurchase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["PurchaseOrder"];
+            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };
     };

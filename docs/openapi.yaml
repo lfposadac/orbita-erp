@@ -28,6 +28,8 @@ tags:
   - name: crm
   - name: inventario
   - name: ventas
+  - name: compras
+    description: Órdenes de compra a proveedores; recibirlas suma inventario y actualiza el costo promedio.
   - name: reportes
   - name: asistente
   - name: sistema
@@ -809,6 +811,108 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
+  /purchases:
+    get:
+      tags: [compras]
+      operationId: listPurchases
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/PurchaseStatus" }
+        - name: supplier_id
+          in: query
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Q"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Órdenes de compra (sin líneas).
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PurchaseOrder" }
+    post:
+      tags: [compras]
+      operationId: createPurchase
+      requestBody: { $ref: "#/components/requestBodies/PurchaseOrder" }
+      responses:
+        "201": { $ref: "#/components/responses/PurchaseOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /purchases/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [compras]
+      operationId: getPurchase
+      responses:
+        "200": { $ref: "#/components/responses/PurchaseOrder" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [compras]
+      operationId: updatePurchase
+      description: Solo borradores. Reemplaza las líneas.
+      requestBody: { $ref: "#/components/requestBodies/PurchaseOrder" }
+      responses:
+        "200": { $ref: "#/components/responses/PurchaseOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /purchases/{id}/status:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      tags: [compras]
+      operationId: setPurchaseStatus
+      description: Marcar como enviada (`draft` → `sent`) o volver a borrador (`sent` → `draft`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [draft, sent] }
+      responses:
+        "200": { $ref: "#/components/responses/PurchaseOrder" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /purchases/{id}/receive:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [compras]
+      operationId: receivePurchase
+      description: |
+        Registra mercancía recibida. Sin cuerpo (o sin líneas) recibe todo lo pendiente. Suma inventario con un
+        movimiento por línea, actualiza el costo promedio ponderado del producto y deja la orden `partial` o `received`.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReceiveRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/PurchaseOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /purchases/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [compras]
+      operationId: cancelPurchase
+      description: Solo borradores o enviadas; con mercancía recibida se corrige con un ajuste de inventario.
+      responses:
+        "200": { $ref: "#/components/responses/PurchaseOrder" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
   /dashboard:
     get:
       tags: [reportes]
@@ -904,6 +1008,11 @@ components:
       schema: { type: string }
 
   requestBodies:
+    PurchaseOrder:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/PurchaseOrderRequest" }
     Contact:
       required: true
       content:
@@ -926,6 +1035,11 @@ components:
           schema: { $ref: "#/components/schemas/DocumentRequest" }
 
   responses:
+    PurchaseOrder:
+      description: Orden de compra con sus líneas.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/PurchaseOrder" }
     Error:
       description: Error con mensaje para la persona.
       content:
@@ -974,6 +1088,74 @@ components:
           schema: { $ref: "#/components/schemas/SalesDocument" }
 
   schemas:
+    PurchaseStatus:
+      type: string
+      enum: [draft, sent, partial, received, cancelled]
+    PurchaseLine:
+      type: object
+      required: [id, product_id, sku, description, qty, received_qty, unit_cost, tax_rate, line_subtotal, line_tax]
+      properties:
+        id: { type: string, format: uuid }
+        product_id: { type: string, format: uuid }
+        sku: { type: string }
+        description: { type: string }
+        qty: { type: number }
+        received_qty: { type: number }
+        unit_cost: { type: number }
+        tax_rate: { type: number }
+        line_subtotal: { type: number }
+        line_tax: { type: number }
+    PurchaseOrder:
+      type: object
+      required: [id, number, status, supplier_id, supplier_name, issue_date, expected_date, notes, subtotal, tax_total, total, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string, examples: ["OC-00001"] }
+        status: { $ref: "#/components/schemas/PurchaseStatus" }
+        supplier_id: { type: string, format: uuid }
+        supplier_name: { type: string }
+        issue_date: { type: string, format: date }
+        expected_date: { type: [string, "null"], format: date }
+        notes: { type: string }
+        subtotal: { type: number }
+        tax_total: { type: number }
+        total: { type: number }
+        created_at: { type: string, format: date-time }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/PurchaseLine" }
+    PurchaseLineRequest:
+      type: object
+      required: [product_id, qty]
+      properties:
+        product_id: { type: string, format: uuid }
+        description: { type: string, description: Por omisión, el nombre del producto. }
+        qty: { type: number, exclusiveMinimum: 0 }
+        unit_cost: { type: [number, "null"], minimum: 0, description: Por omisión, el costo actual del producto. }
+        tax_rate: { type: [number, "null"], minimum: 0, maximum: 100, description: Por omisión, el IVA del producto. }
+    PurchaseOrderRequest:
+      type: object
+      required: [supplier_id, lines]
+      properties:
+        supplier_id: { type: string, format: uuid, description: Cualquier contacto de la empresa. }
+        expected_date: { type: [string, "null"], format: date }
+        notes: { type: string }
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { $ref: "#/components/schemas/PurchaseLineRequest" }
+    ReceiveRequest:
+      type: object
+      properties:
+        lines:
+          type: array
+          items:
+            type: object
+            required: [line_id, qty]
+            properties:
+              line_id: { type: string, format: uuid }
+              qty: { type: number, minimum: 0, description: Cero ignora la línea. }
     Error:
       type: object
       required: [error]
