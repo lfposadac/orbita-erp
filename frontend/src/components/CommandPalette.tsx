@@ -21,8 +21,10 @@ const shortcuts = (): Item[] => [
   { id: 'nav-pipeline', group: t('Ir a'), label: t('Pipeline'), to: '/pipeline' },
   { id: 'nav-sales', group: t('Ir a'), label: t('Ventas'), to: '/ventas' },
   { id: 'nav-products', group: t('Ir a'), label: t('Productos'), to: '/productos' },
+  { id: 'nav-purchases', group: t('Ir a'), label: t('Compras'), to: '/compras' },
   { id: 'nav-assistant', group: t('Ir a'), label: t('Asistente'), to: '/asistente' },
   { id: 'new-quote', group: t('Crear'), label: t('Nueva cotización'), to: '/ventas/nueva' },
+  { id: 'new-purchase', group: t('Crear'), label: t('Nueva orden de compra'), to: '/compras/nueva' },
 ]
 
 /**

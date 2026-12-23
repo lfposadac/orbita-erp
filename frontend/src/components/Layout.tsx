@@ -10,7 +10,7 @@ import { CommandPalette } from './CommandPalette'
 import { ErrorBoundary, Modal } from './ui'
 import { Gates } from './Gates'
 import { LegalLinks } from './LegalLinks'
-import { IconBox, IconCheck, IconDoc, IconGear, IconHome, IconPipeline, IconSearch, IconSpark, IconUsers, Logo } from './icons'
+import { IconBox, IconCheck, IconTruck, IconDoc, IconGear, IconHome, IconPipeline, IconSearch, IconSpark, IconUsers, Logo } from './icons'
 
 const sections = () => [
   { group: null, items: [{ to: '/', label: t('Inicio'), icon: IconHome, end: true }] },
@@ -26,6 +26,7 @@ const sections = () => [
     group: t('Operación'),
     items: [
       { to: '/ventas', label: t('Ventas'), icon: IconDoc },
+      { to: '/compras', label: t('Compras'), icon: IconTruck },
       { to: '/productos', label: t('Productos'), icon: IconBox },
     ],
   },
