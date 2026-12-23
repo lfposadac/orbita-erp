@@ -5,7 +5,6 @@ Lo que existe hoy es un núcleo comercial completo. Lo siguiente está ordenado 
 ## Próximo
 
 - **Facturación electrónica DIAN** a través de un proveedor tecnológico autorizado (integración por API, CUFE y representación gráfica). Es requisito legal para vender en Colombia y el principal diferenciador comercial.
-- **Compras y proveedores:** órdenes de compra que al recibirse suman stock y registran costo.
 - **Envío de cotizaciones y facturas por correo** con PDF adjunto y enlace público firmado para aceptar la cotización.
 - **Seguridad de sesión:** ya hay access token corto y refresh token rotativo con revocación ([ADR 0008](adr/0008-access-y-refresh-tokens.md)) y verificación en dos pasos, que la empresa puede exigir a dueños y administradores ([ADR 0010](adr/0010-mfa-totp.md)). Falta: refresh token en cookie `HttpOnly` cuando web y API compartan dominio, y llaves de acceso (WebAuthn/passkeys) como segundo factor.
 - **Escalar más allá de 500 personas:** límites compartidos en Redis y réplica de lectura para reportes ([scaling.md](scaling.md#pendientes-para-escalar-más)).
@@ -14,7 +13,8 @@ Lo que existe hoy es un núcleo comercial completo. Lo siguiente está ordenado 
 
 - Multi-bodega y traslados entre bodegas.
 - Listas de precios por cliente y descuentos por volumen.
-- Notas crédito y devoluciones.
+- Notas crédito y devoluciones (a clientes y a proveedores).
+- Cuentas por pagar: facturas de proveedor y pagos sobre las órdenes de compra.
 - Importación de clientes y productos desde Excel/CSV.
 - Etapas del pipeline configurables por empresa.
 - Herramientas de escritura en el asistente con confirmación explícita del usuario ("crea una cotización para…").

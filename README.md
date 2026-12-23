@@ -35,6 +35,7 @@ Ambas usan la API Go real en Render. Entra con **demo@orbita.dev** / **demo-orbi
 | --- | --- |
 | **CRM** | Contactos (empresas y personas), pipeline kanban con arrastrar y soltar, probabilidad por etapa, actividades (llamadas, reuniones, tareas, notas) |
 | **Ventas** | Cotización → pedido → factura sin volver a digitar, numeración consecutiva por empresa, descuentos e IVA por línea, pagos parciales, cartera vencida, impresión/PDF |
+| **Compras** | Órdenes de compra a proveedores, recepción parcial o total que suma inventario y recalcula el costo promedio ponderado |
 | **Inventario** | Catálogo con costo y margen, stock que se descuenta al confirmar pedidos, ajustes con motivo, kardex de movimientos, alertas de stock mínimo |
 | **Análisis** | Tablero con ventas por mes, cartera, pipeline ponderado, tasa de cierre, productos más vendidos |
 | **Asistente IA** | Preguntas en lenguaje natural ("¿qué facturas están vencidas?"), respondidas con herramientas de solo lectura sobre los datos de la empresa |
