@@ -1,0 +1,37 @@
+name: Demo despierta
+
+# La API de la demo vive en el plan gratuito de Render, que la duerme tras 15
+# minutos sin tráfico y tarda cerca de un minuto en despertar. En horario
+# laboral de Latinoamérica (lunes a viernes, 7:00–20:00 hora de Colombia) se
+# consulta cada 10 minutos para que quien abra la demo no tenga que esperar.
+# Son ~280 horas al mes, dentro de las 750 gratuitas de Render.
+#
+# GitHub puede retrasar o saltarse ejecuciones programadas en horas de mucha
+# carga, y las desactiva si el repositorio pasa 60 días sin actividad.
+
+on:
+  schedule:
+    - cron: "*/10 12-23 * * 1-5" # UTC: 7:00–18:59 en Colombia
+    - cron: "*/10 0 * * 2-6" #      UTC: 19:00–19:59 en Colombia
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Consultar la API de la demo
+        env:
+          URL: https://orbita-api-we9j.onrender.com/api/health
+        run: |
+          for i in 1 2 3; do
+            if curl -fsS --max-time 90 "$URL"; then echo; exit 0; fi
+            sleep 10
+          done
+          echo "::warning::La API de la demo no respondió"
