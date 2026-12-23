@@ -6,6 +6,20 @@
       "reason": "Recursión sin límite al leer plists binarios. Solo lo usan las herramientas de compilación de Expo (prebuild y config plugins) sobre los archivos del propio proyecto; no se incluye en la app ni recibe datos de usuarios. La única corrección que ofrece npm es bajar a Expo 52. Se quita cuando Expo publique un parche del SDK 58.",
       "added": "2026-12-22",
       "expires": "2027-02-28"
+    },
+    {
+      "id": "GHSA-42h4-gpjh-8xhf",
+      "package": "domutils <=4.0.2 (react-native-svg → css-select)",
+      "reason": "domutils <=4.0.2 llega por react-native-svg → css-select 5. Solo afecta al análisis de SVG/XML en texto (SvgXml, SvgUri, SvgCss), que la app no usa: dibuja con componentes (<Path>, <Rect>) sin datos externos. La versión corregida de css-select (7) es solo ESM y react-native-svg la carga con require. Se quita cuando react-native-svg o Expo la actualicen.",
+      "added": "2026-12-23",
+      "expires": "2027-03-31"
+    },
+    {
+      "id": "GHSA-67qx-9g9r-35qr",
+      "package": "domutils <=4.0.2 (react-native-svg → css-select)",
+      "reason": "domutils <=4.0.2 llega por react-native-svg → css-select 5. Solo afecta al análisis de SVG/XML en texto (SvgXml, SvgUri, SvgCss), que la app no usa: dibuja con componentes (<Path>, <Rect>) sin datos externos. La versión corregida de css-select (7) es solo ESM y react-native-svg la carga con require. Se quita cuando react-native-svg o Expo la actualicen.",
+      "added": "2026-12-23",
+      "expires": "2027-03-31"
     }
   ]
 }
