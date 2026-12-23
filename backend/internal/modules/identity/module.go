@@ -80,6 +80,7 @@ func (h *Handler) SessionRoutes(r chi.Router) {
 	r.Post("/api/auth/logout", h.logout)
 	r.Post("/api/auth/mfa", h.mfaLogin)
 	r.Get("/api/demo/stats", h.demoStats)
+	r.Post("/api/demo/visit", h.demoOpened)
 }
 
 func (h *Handler) Routes(r chi.Router) {

@@ -46,7 +46,10 @@ function useServerWake(): ServerState {
     if (!IS_REMOTE_DEMO) return
     api
       .wake()
-      .then(() => setState('up'))
+      .then(() => {
+        setState('up')
+        void api.demoOpened() // conteo anónimo de aperturas de la demo
+      })
       .catch(() => setState('down'))
   }, [])
   return state
