@@ -21,13 +21,14 @@ import (
 //     una sola dirección (sin ciclos).
 //   - Nadie importa server ni demo salvo los ejecutables.
 var allowedModuleDeps = map[string][]string{
-	"identity":  {},
-	"crm":       {},
-	"inventory": {},
-	"sales":     {"inventory"},      // MoveStock al confirmar pedidos
-	"purchases": {"inventory"},      // ReceiveStock al recibir mercancía
-	"reports":   {"crm"},            // lecturas de actividades
-	"assistant": {"crm", "reports"}, // consultas de solo lectura
+	"identity":   {},
+	"crm":        {},
+	"inventory":  {},
+	"sales":      {"inventory"},      // MoveStock al confirmar pedidos
+	"purchases":  {"inventory"},      // ReceiveStock al recibir mercancía
+	"einvoicing": {},                 // lee facturas y contactos por SQL; no importa sales
+	"reports":    {"crm"},            // lecturas de actividades
+	"assistant":  {"crm", "reports"}, // consultas de solo lectura
 }
 
 const mod = "orbita/internal/"
