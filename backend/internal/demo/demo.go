@@ -273,6 +273,64 @@ func seed(ctx context.Context, c *client, pool *pgxpool.Pool) {
 		}
 	}
 
+	// ---- compras: proveedores y órdenes en distintos estados
+	productBySKU := map[string]string{}
+	for i, p := range products {
+		productBySKU[p.sku] = productIDs[i]
+	}
+	var supplierIDs []string
+	for i, s := range []struct{ name, nit, city string }{
+		{"Mayorista Tecnológico del Caribe S.A.S.", "901998877-1", "Barranquilla"},
+		{"Distribuidora Periféricos Andes", "900887766-2", "Bogotá"},
+		{"Importaciones Redes y Energía", "901776655-3", "Medellín"},
+	} {
+		out := c.must("POST", "/api/contacts", obj{"kind": "company", "name": s.name, "tax_id": s.nit, "city": s.city,
+			"email": fmt.Sprintf("ventas%d@proveedor.ejemplo.com", i+1), "tags": []string{"proveedor"}})
+		supplierIDs = append(supplierIDs, out["id"].(string))
+	}
+	type poLine struct {
+		sku       string
+		qty, cost float64
+	}
+	purchases := []struct {
+		supplier int
+		days     int // antigüedad
+		lines    []poLine
+		receive  float64 // fracción recibida; -1 = borrador
+	}{
+		{0, 40, []poLine{{"LAP-14P", 20, 2500000}, {"MON-24", 40, 470000}}, 1},
+		{1, 25, []poLine{{"KBD-MX", 80, 92000}, {"MSE-ERG", 80, 68000}}, 1},
+		{2, 9, []poLine{{"DOC-USBC", 30, 325000}, {"HDS-BT", 20, 176000}}, 0.4},
+		{1, 3, []poLine{{"WEB-4K", 25, 245000}}, 0},
+		{0, 0, []poLine{{"LAP-15R", 10, 3450000}, {"MON-27", 10, 810000}}, -1},
+	}
+	for _, po := range purchases {
+		var lines []obj
+		for _, l := range po.lines {
+			lines = append(lines, obj{"product_id": productBySKU[l.sku], "qty": l.qty, "unit_cost": l.cost, "tax_rate": 19})
+		}
+		order, err := c.call("POST", "/api/purchases", obj{"supplier_id": supplierIDs[po.supplier], "lines": lines,
+			"expected_date": day(today.AddDate(0, 0, 7-po.days)), "notes": "Entregar en la bodega principal."})
+		if err != nil {
+			continue
+		}
+		id := order["id"].(string)
+		_, _ = pool.Exec(ctx, `UPDATE purchase_orders SET issue_date=$2::date WHERE id=$1`, id, day(today.AddDate(0, 0, -po.days)))
+		if po.receive < 0 {
+			continue
+		}
+		_, _ = c.call("PATCH", "/api/purchases/"+id+"/status", obj{"status": "sent"})
+		if po.receive == 0 {
+			continue
+		}
+		var recv []obj
+		for _, l := range order["lines"].([]any) {
+			line := l.(obj)
+			recv = append(recv, obj{"line_id": line["id"], "qty": float64(int(line["qty"].(float64) * po.receive))})
+		}
+		_, _ = c.call("POST", "/api/purchases/"+id+"/receive", obj{"lines": recv})
+	}
+
 	// algunas mermas para que el reporte de stock bajo tenga contenido
 	for _, p := range c.mustList("/api/products?limit=200") {
 		switch p["sku"] {
