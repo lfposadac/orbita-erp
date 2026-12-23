@@ -1,0 +1,27 @@
+# Reglas de OWASP ZAP para el escaneo de la web (zap-baseline) y de la API (zap-api-scan).
+# Formato: id<TAB>acción<TAB>motivo. FAIL rompe el CI; WARN queda en el reporte; IGNORE no se reporta.
+# Las reglas que no aparecen aquí quedan en WARN. Cada IGNORE lleva su justificación.
+10020	FAIL	Anti-clickjacking: X-Frame-Options DENY y frame-ancestors 'none'
+10021	FAIL	X-Content-Type-Options nosniff en todas las respuestas
+10038	FAIL	Content-Security-Policy presente en todas las respuestas
+10037	FAIL	Sin X-Powered-By
+10036	FAIL	nginx con server_tokens off: sin versión en Server
+10010	FAIL	No hay cookies; si aparece una sin HttpOnly es una regresión
+10011	FAIL	No hay cookies; si aparece una sin Secure es una regresión
+10054	FAIL	No hay cookies; si aparece una sin SameSite es una regresión
+10023	FAIL	Mensajes de depuración en respuestas
+90022	FAIL	Errores de la aplicación con detalles internos (h.Fail no los filtra)
+40012	FAIL	XSS reflejado
+40014	FAIL	XSS persistente
+40018	FAIL	Inyección SQL
+40019	FAIL	Inyección SQL (MySQL)
+40022	FAIL	Inyección SQL (PostgreSQL)
+6	FAIL	Path traversal
+7	FAIL	Inclusión remota de archivos
+90020	FAIL	Inyección de comandos del sistema
+40003	FAIL	Inyección CRLF
+10035	IGNORE	HSTS solo tiene sentido en HTTPS; el CI corre en http://localhost. En producción la pone el proxy TLS (docs/deployment.md)
+10049	IGNORE	Informativo: contenido no almacenable en caché es lo esperado en una API con datos privados
+10109	IGNORE	Informativo: detecta que es una SPA
+10027	WARN	Comentarios sospechosos en el JavaScript compilado (dependencias)
+10055	WARN	CSP con style-src 'unsafe-inline' por estilos en línea de React; documentado en docs/security.md
