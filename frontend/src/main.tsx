@@ -79,6 +79,10 @@ function Routed() {
             <Route path="ventas/nueva" element={<pages.documentEditor />} />
             <Route path="ventas/:id" element={<pages.documentDetail />} />
             <Route path="ventas/:id/editar" element={<pages.documentEditor />} />
+            <Route path="compras" element={<pages.purchases />} />
+            <Route path="compras/nueva" element={<pages.purchaseEditor />} />
+            <Route path="compras/:id" element={<pages.purchaseDetail />} />
+            <Route path="compras/:id/editar" element={<pages.purchaseEditor />} />
             <Route path="asistente" element={<pages.assistant />} />
             <Route path="ajustes" element={<pages.settings />} />
             <Route path="*" element={<Navigate to="/" replace />} />
