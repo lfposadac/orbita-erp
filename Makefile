@@ -3,7 +3,7 @@ SHELL := /bin/bash
 DB_URL ?= postgres://orbita:orbita@localhost:5432/orbita?sslmode=disable
 TEST_DB_URL ?= postgres://orbita:orbita@localhost:5432/orbita_test?sslmode=disable
 
-.PHONY: help db api web mobile seed test test-unit lint security build up down api-types test-web e2e
+.PHONY: help db api web mobile seed test test-unit lint security build up down api-types test-web e2e fuzz
 
 help: ## Muestra esta ayuda
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -38,6 +38,9 @@ test-web: ## Pruebas unitarias de la web, la app y el cliente de la API (Vitest)
 
 e2e: ## Flujo de venta en el navegador contra docker compose (requiere make up y los datos demo)
 	cd frontend && npx playwright install chromium && npm run e2e
+
+fuzz: ## Fuzzing de Go (FUZZTIME=20s por prueba)
+	./scripts/fuzz.sh
 
 lint: ## go vet + eslint + typecheck + contrato OpenAPI al día
 	npm run api:check && npm run typecheck -w @orbita/api-client
