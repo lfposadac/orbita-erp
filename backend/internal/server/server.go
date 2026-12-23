@@ -24,6 +24,7 @@ import (
 	"orbita/internal/platform/auth"
 	"orbita/internal/platform/config"
 	"orbita/internal/platform/httpx"
+	"orbita/internal/platform/metrics"
 	"orbita/internal/platform/secretbox"
 	"orbita/internal/platform/session"
 )
@@ -46,6 +47,13 @@ type Server struct {
 	sessions *session.Manager
 	box      *secretbox.Box
 	log      *slog.Logger
+	metrics  *metrics.Metrics // opcional
+}
+
+// WithMetrics activa las métricas de Prometheus (peticiones y asistente).
+func (s *Server) WithMetrics(m *metrics.Metrics) *Server {
+	s.metrics = m
+	return s
 }
 
 // New es la raíz de composición: aquí, y solo aquí, se eligen las
@@ -78,16 +86,23 @@ func (s *Server) Handler() http.Handler {
 		idn.VisitorKey = k[:]
 	}
 	rep := reports.New(base)
+	ai := assistant.New(base, model, s.cfg.AIMaxConcurrent)
+	if s.metrics != nil {
+		ai.Metrics = s.metrics
+	}
 	modules := []Module{
 		idn,
 		crm.New(base),
 		inventory.New(base),
 		sales.New(base),
 		rep,
-		assistant.New(base, model, s.cfg.AIMaxConcurrent),
+		ai,
 	}
 
 	r := chi.NewRouter()
+	if s.metrics != nil {
+		r.Use(s.metrics.Middleware) // primero: mide también lo que cortan los demás
+	}
 	r.Use(middleware.RequestID, httpx.ClientIP(s.cfg.TrustProxy, s.cfg.ClientIPHeader), middleware.Recoverer, httpx.Language)
 	r.Use(httpx.SecurityHeaders, httpx.CORS(s.cfg.CORSOrigins), httpx.MaxBody(1<<20))
 

@@ -299,6 +299,16 @@ func outcome(ctx context.Context, err error) string {
 // Nunca la pregunta, la respuesta ni los argumentos de las herramientas (que
 // pueden traer nombres de clientes): solo identificadores y métricas.
 func (h *Handler) logCall(r *http.Request, c *chatCall, res llm.Result, streamed bool, err error) {
+	if h.Metrics != nil {
+		known := make(map[string]bool, len(c.tools))
+		for _, t := range c.tools {
+			known[t.Name] = true
+		}
+		for _, s := range res.Steps {
+			h.Metrics.AITool(s.Tool, known[s.Tool], s.OK, s.Duration)
+		}
+		h.Metrics.AICall(h.ai.Model(), outcome(r.Context(), err), streamed, time.Since(c.start), res.Usage.PromptTokens, res.Usage.CompletionTokens)
+	}
 	tools := make([]string, 0, len(res.Steps))
 	for _, s := range res.Steps {
 		tools = append(tools, s.Tool)

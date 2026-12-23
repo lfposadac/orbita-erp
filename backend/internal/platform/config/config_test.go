@@ -56,10 +56,12 @@ func TestLoadReadsTimeoutsAndClientIPHeader(t *testing.T) {
 	t.Setenv("JWT_SECRET", strings.Repeat("j", 40))
 	t.Setenv("DB_STATEMENT_TIMEOUT", "12s")
 	t.Setenv("CLIENT_IP_HEADER", "True-Client-IP")
+	t.Setenv("METRICS_ADDR", "127.0.0.1:9090")
 	c, err := Load()
 	require.NoError(t, err)
 	assert.Equal(t, 12*time.Second, c.DBStatementTimeout)
 	assert.Equal(t, "True-Client-IP", c.ClientIPHeader)
+	assert.Equal(t, "127.0.0.1:9090", c.MetricsAddr)
 
 	t.Setenv("DB_STATEMENT_TIMEOUT", "no-es-duracion")
 	c, err = Load()
