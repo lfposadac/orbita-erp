@@ -67,7 +67,39 @@ func PickLanguage(header string) string {
 
 // Catálogo de mensajes de error, no secretos: gosec lo marca por palabras como
 // "contraseña" o "credenciales".
-var enMessages = map[string]string{ // #nosec G101 -- textos de interfaz, sin credenciales
+var enMessages = map[string]string{
+	// facturación electrónica
+	"no se pudo leer la clave técnica de la resolución; regístrala de nuevo":                           "the resolution's technical key could not be read; register it again",
+	"el documento del cliente debe tener solo números (y el dígito de verificación después del guion)": "the customer's ID must contain digits only (with the check digit after the hyphen)",
+	"el NIT del cliente no es válido":                                                                    "the customer's NIT is not valid",
+	"el dígito de verificación del NIT del cliente no corresponde":                                       "the check digit of the customer's NIT does not match",
+	"el documento del cliente no es válido":                                                              "the customer's ID is not valid",
+	"indica si la resolución queda activa":                                                               "say whether the resolution is active",
+	"completa los datos fiscales de la empresa antes de emitir facturas electrónicas":                    "complete the company's tax details before issuing electronic invoices",
+	"registra una resolución de numeración de la DIAN antes de emitir facturas electrónicas":             "register a DIAN numbering resolution before issuing electronic invoices",
+	"no hay proveedor tecnológico configurado; el XML queda listo para enviarlo":                         "no e-invoicing provider is configured; the XML is ready to be sent",
+	"la factura electrónica ya se transmitió":                                                            "the electronic invoice was already transmitted",
+	"el NIT debe tener entre 5 y 15 dígitos, sin el dígito de verificación":                              "the NIT must have 5 to 15 digits, without the check digit",
+	"el dígito de verificación no corresponde al NIT":                                                    "the check digit does not match the NIT",
+	"razón social, dirección, municipio y departamento son obligatorios":                                 "legal name, address, municipality and department are required",
+	"el tipo de persona debe ser jurídica (1) o natural (2)":                                             "the taxpayer type must be legal entity (1) or individual (2)",
+	"las responsabilidades fiscales van como en el RUT, separadas por punto y coma (p. ej. O-13;O-15)":   "tax responsibilities go as in the RUT, separated by semicolons (e.g. O-13;O-15)",
+	"el tributo debe ser 01 (IVA) o ZZ (no aplica)":                                                      "the tax scheme must be 01 (VAT) or ZZ (not applicable)",
+	"los códigos DANE no son válidos: el municipio tiene 5 dígitos y empieza por los 2 del departamento": "the DANE codes are not valid: the municipality has 5 digits and starts with the department's 2",
+	"el ambiente debe ser test o production":                                                             "the environment must be test or production",
+	"el número de resolución debe tener entre 6 y 20 dígitos":                                            "the resolution number must have 6 to 20 digits",
+	"el prefijo tiene máximo 4 letras o números":                                                         "the prefix has at most 4 letters or digits",
+	"el rango autorizado no es válido":                                                                   "the authorized range is not valid",
+	"el siguiente número debe estar dentro del rango autorizado":                                         "the next number must be within the authorized range",
+	"las fechas de vigencia no son válidas":                                                              "the validity dates are not valid",
+	"la clave técnica no es válida":                                                                      "the technical key is not valid",
+	"la resolución de numeración se agotó; registra una nueva":                                           "the numbering resolution is used up; register a new one",
+	"la resolución de numeración está vencida; registra una nueva":                                       "the numbering resolution has expired; register a new one",
+	"la resolución de numeración todavía no está vigente":                                                "the numbering resolution is not in force yet",
+	"solo las facturas se emiten como factura electrónica":                                               "only invoices are issued as electronic invoices",
+	"la factura está anulada":                                                                            "the invoice is void",
+	"la factura ya se emitió como factura electrónica: no se anula, se corrige con una nota crédito":     "the invoice was already issued as an electronic invoice: it is not voided, it is corrected with a credit note",
+	// #nosec G101 -- textos de interfaz, sin credenciales
 	"JSON inválido":                    "invalid JSON",
 	"IVA inválido":                     "invalid VAT rate",
 	"SKU y nombre son obligatorios":    "SKU and name are required",
