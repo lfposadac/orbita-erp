@@ -34,6 +34,9 @@ Las aperturas las avisa la pantalla de inicio con `POST /api/demo/visit`, sin co
 | --- | --- | --- | --- |
 | Nombre, correo, teléfono, documento, ciudad, dirección, notas, etiquetas | `contacts` | Clientes y contactos de la empresa | Todos opcionales salvo el nombre. La empresa debe tener la autorización de sus titulares |
 | Negocios, actividades, documentos, pagos | `deals`, `activities`, `documents`, `document_lines`, `payments` | Los mismos | Datos comerciales vinculados al contacto |
+| Órdenes de compra | `purchase_orders`, `purchase_order_lines` | Proveedores (contactos) | Datos comerciales vinculados al proveedor |
+| Facturas electrónicas: XML con nombre, documento, dirección, ciudad, teléfono y correo del adquirente | `einvoices` | Clientes de la empresa | Se guardan para reenviarlas y por la obligación de conservar facturas; viajan al proveedor tecnológico cuando haya uno. Se borran solo al eliminar la empresa |
+| Datos fiscales del emisor (NIT, dirección, teléfono, correo) | `einvoice_profiles` | La empresa; si es persona natural, su titular | Necesarios para facturar electrónicamente. Exportables con la empresa |
 
 La bitácora no copia datos personales de los contactos: guarda el identificador, no el nombre ni el correo (minimización aplicada en esta auditoría).
 
@@ -44,6 +47,7 @@ La bitácora no copia datos personales de los contactos: guarda el identificador
 | Render (EE. UU.) | Todo lo anterior | Siempre (hospedaje) |
 | GitHub Pages (EE. UU.) | IP y datos técnicos de la visita | Al cargar la web |
 | Proveedor de IA elegido por la empresa | Pregunta y resultados de las herramientas de consulta | Solo si la empresa activa el asistente |
+| Proveedor tecnológico de facturación electrónica y DIAN | XML de cada factura electrónica (emisor, adquirente, líneas, totales) | Solo si se configura un proveedor (`EINVOICE_PROVIDER`); hoy ninguno |
 
 ## Ejercicio de derechos
 

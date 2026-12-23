@@ -112,7 +112,7 @@ Se documentan con honestidad para que nadie las descubra en producción:
 | Rate limit en memoria | No se comparte entre réplicas. | Redis o rate limit en el proxy. |
 | El registro responde 409 si el correo ya existe | Permite saber si un correo tiene cuenta (limitado por el rate limit). | Respuesta uniforme + verificación por correo. |
 | Sin Row-Level Security en PostgreSQL | El aislamiento depende del código de la aplicación (cubierto por pruebas). | Políticas RLS con `SET app.tenant_id` como defensa en profundidad. |
-| Datos de negocio sin cifrado de campos | Contactos y documentos en claro dentro de la base (los secretos sí van cifrados). | Cifrado en reposo del volumen del proveedor; respaldos ya cifrados (`scripts/backup/`). |
+| Datos de negocio sin cifrado de campos | Contactos y documentos en claro dentro de la base (los secretos sí van cifrados: MFA y claves técnicas de la DIAN). | Cifrado en reposo del volumen del proveedor; respaldos ya cifrados (`scripts/backup/`). |
 | Eventos de seguridad sin alertas automáticas | Un ataque se ve en la bitácora pero nadie recibe aviso. | Conectar los logs a un sistema de alertas ([endurecimiento](compliance/deployment-hardening.md)). |
 
 ## Verificar localmente

@@ -5,9 +5,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 ## [Sin publicar]
 
 ### Agregado
+- **Facturación electrónica DIAN, parte de Órbita** (anexo técnico 1.9): datos fiscales del emisor con dígito de verificación y códigos DANE, resoluciones de numeración con la clave técnica cifrada y alertas de agotamiento y vencimiento, número consecutivo bajo bloqueo, CUFE SHA-384 probado contra el ejemplo oficial, XML UBL 2.1 sin firmar, código QR a la consulta de la DIAN y representación gráfica al imprimir. Interfaz `Provider` para conectar un proveedor tecnológico (`EINVOICE_PROVIDER`, hoy `none`). Pestaña en Ajustes, botón en la factura, CUFE en la app, demo en el ambiente de pruebas. Migración `009`, [ADR 0014](docs/adr/0014-facturacion-electronica-dian.md) y [guía](docs/einvoicing.md).
 - **Compras y proveedores:** órdenes de compra (borrador → enviada → recibida parcial o total → anulada) en la web, con recepción por línea que suma inventario, deja el número de la orden en el kardex y recalcula el costo promedio ponderado ([ADR 0013](docs/adr/0013-compras-y-costo-promedio.md)). Migración `008`; la demo trae proveedores y órdenes en cada estado.
 - **Pruebas de seguridad en el CI:** fuzzing de Go (validadores, reglas de negocio y streaming de IA) y DAST con OWASP ZAP contra el stack completo, pasivo en la web y activo con sesión en la API.
+- La demo cuenta también las aperturas de la pantalla de inicio, no solo los inicios de sesión (anónimo, sin cookies; migración `007`), y su API se mantiene despierta en horario laboral. README con resumen en inglés, GIF del flujo de venta y tabla de pruebas.
 - **Métricas de Prometheus** (`METRICS_ADDR`, puerto aparte): peticiones y latencia por ruta, pool de PostgreSQL, y preguntas, herramientas, duración y tokens del asistente. Guía de consultas y alertas en `docs/observability.md`.
+
+### Cambiado
+- Una factura que ya es factura electrónica no se puede anular (`409`); ante la DIAN se corrige con una nota crédito.
+- Los NIT de los clientes y proveedores de la demo tienen dígitos de verificación válidos.
 
 ### Corregido
 - Las validaciones de cantidades, precios, descuentos, IVA y ajustes de inventario rechazan NaN e infinitos (encontrado con fuzzing; JSON no los transporta, pero cada capa valida por su cuenta).
