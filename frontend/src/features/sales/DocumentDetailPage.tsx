@@ -7,6 +7,7 @@ import { date, docKindLabel, money, num, pct, today } from '../../lib/format'
 import type { SalesDocument } from '../../lib/types'
 import { BackLink, ErrorBox, Field, Modal, StatusBadge, useToast, Skeleton } from '../../components/ui'
 import { t } from '../../i18n'
+import { EInvoiceBlock, EmitEInvoiceButton } from '../einvoicing/EInvoiceSection'
 
 const methodLabel = (): Record<string, string> => ({ transfer: t('Transferencia'), cash: t('Efectivo'), card: t('Tarjeta'), other: t('Otro') })
 const backLabel = (kind: string) => (kind === 'invoice' ? t('Volver a facturas') : kind === 'order' ? t('Volver a pedidos') : t('Volver a cotizaciones'))
@@ -88,7 +89,8 @@ export default function DocumentDetailPage() {
                 </button>
               </>
             )}
-            {d.kind === 'invoice' && d.status === 'issued' && (
+            <EmitEInvoiceButton doc={d} />
+            {d.kind === 'invoice' && d.status === 'issued' && !d.einvoice && (
               <button className="btn danger" disabled={busy} onClick={() => confirm(t('¿Anular la factura? El pedido vuelve a quedar por facturar.')) && run('cancel', t('Factura anulada'))}>
                 {t('Anular factura')}
               </button>
@@ -181,6 +183,7 @@ export default function DocumentDetailPage() {
           )}
         </div>
         {d.notes && <p className="small" style={{ marginTop: 20, whiteSpace: 'pre-wrap' }}>{d.notes}</p>}
+        <EInvoiceBlock doc={d} />
       </article>
 
       {d.kind === 'invoice' && d.payments && d.payments.length > 0 && (
