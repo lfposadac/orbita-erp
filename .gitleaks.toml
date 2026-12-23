@@ -20,3 +20,9 @@ regexes = [
   '''^clave-segura-123$''',
   '''^incorrecta-123$''',
 ]
+
+[[allowlists]]
+description = "Clave técnica pública del set de pruebas de habilitación de la DIAN (resolución 18760000001, prefijo SETP); no sirve en producción"
+regexes = [
+  '''^fc8eac422eba16e22ffd8c6f94b3f40a6e38162c$''',
+]
