@@ -240,6 +240,14 @@ func Trim(s string, max int) string {
 	return s
 }
 
+// InRange indica si v está en [lo, hi]. A diferencia de comparar con < y >,
+// rechaza NaN e infinitos: NaN no es menor ni mayor que nada, así que
+// `v < lo || v > hi` lo dejaría pasar. JSON no transporta NaN, pero cada capa
+// valida por su cuenta (lo encontró el fuzzing).
+func InRange(v, lo, hi float64) bool {
+	return v >= lo && v <= hi
+}
+
 func Round2(f float64) float64 {
 	if f < 0 {
 		return -float64(int64(-f*100+0.5)) / 100
