@@ -775,6 +775,132 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/einvoicing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Solo owner y admin. La clave técnica de las resoluciones nunca se devuelve. */
+        get: operations["getEInvoicingSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/einvoicing/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Crea o reemplaza los datos fiscales del emisor. Solo owner y admin. */
+        put: operations["saveEInvoiceProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/einvoicing/resolutions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Registra una resolución de numeración. Si queda activa (por defecto), desactiva la anterior. Solo owner y admin. */
+        post: operations["createBillingResolution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/einvoicing/resolutions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateBillingResolution"];
+        trace?: never;
+    };
+    "/documents/{id}/einvoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get: operations["getEInvoice"];
+        put?: never;
+        /** @description Convierte la factura en factura electrónica: toma el siguiente número de la resolución activa (bajo bloqueo, sin huecos), calcula el CUFE y genera el XML. Idempotente: si ya existe devuelve la misma con 200. Si hay proveedor configurado, la transmite. */
+        post: operations["emitEInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/einvoice/xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** @description XML UBL 2.1 sin firmar, dentro de JSON para que los clientes lo pidan con su sesión. */
+        get: operations["getEInvoiceXML"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/einvoice/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Reintenta la transmisión con el mismo número y CUFE. 409 sin proveedor o si ya se transmitió. */
+        post: operations["sendEInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dashboard": {
         parameters: {
             query?: never;
@@ -850,6 +976,136 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description generated = número, CUFE y XML listos sin transmitir.
+         * @enum {string}
+         */
+        EInvoiceStatus: "generated" | "sent" | "accepted" | "rejected";
+        /** @enum {string} */
+        EInvoiceEnvironment: "test" | "production";
+        EInvoiceProfile: {
+            /** @description Sin dígito de verificación. */
+            nit: string;
+            dv: string;
+            legal_name: string;
+            /**
+             * @description 1 jurídica
+             * @enum {integer}
+             */
+            person_type: 1 | 2;
+            /** @description Responsabilidades del RUT separadas por punto y coma, p. ej. O-13;O-15. */
+            tax_level_codes?: string;
+            /** @enum {string} */
+            tax_scheme?: "01" | "ZZ";
+            address: string;
+            city: string;
+            /** @description Código DANE del municipio (5 dígitos). */
+            city_code: string;
+            department: string;
+            /** @description Código DANE del departamento (2 dígitos). */
+            department_code: string;
+            postal_code?: string;
+            phone?: string;
+            /** Format: email */
+            email: string;
+            environment?: components["schemas"]["EInvoiceEnvironment"];
+        };
+        EInvoiceProfileOut: components["schemas"]["EInvoiceProfile"] & {
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ResolutionState: {
+            remaining: number;
+            exhausted: boolean;
+            expired: boolean;
+            not_yet_valid: boolean;
+            /** @description Quedan menos del 10 % o menos de 100 números. */
+            running_low: boolean;
+            /** @description Vence en 30 días o menos. */
+            expiring_soon: boolean;
+        };
+        BillingResolution: {
+            /** Format: uuid */
+            id: string;
+            resolution_number: string;
+            prefix: string;
+            from_number: number;
+            to_number: number;
+            next_number: number;
+            /** Format: date */
+            valid_from: string;
+            /** Format: date */
+            valid_to: string;
+            active: boolean;
+            /** Format: date-time */
+            created_at: string;
+            state: components["schemas"]["ResolutionState"];
+        };
+        BillingResolutionRequest: {
+            resolution_number: string;
+            prefix?: string;
+            from_number: number;
+            to_number: number;
+            /** @description Para seguir una numeración que venía de otro sistema. Por defecto from_number. */
+            next_number?: number;
+            /** Format: date */
+            valid_from: string;
+            /** Format: date */
+            valid_to: string;
+            /** @description Se guarda cifrada y nunca se devuelve. */
+            technical_key: string;
+            /** @default true */
+            active: boolean;
+        };
+        EInvoicingSettings: {
+            profile: components["schemas"]["EInvoiceProfileOut"] | null;
+            provider: string;
+            provider_configured: boolean;
+            resolutions: components["schemas"]["BillingResolution"][];
+        };
+        EInvoiceRef: {
+            number: string;
+            cufe: string;
+            status: components["schemas"]["EInvoiceStatus"];
+            environment: components["schemas"]["EInvoiceEnvironment"];
+        };
+        EInvoice: {
+            /** Format: uuid */
+            document_id: string;
+            number: string;
+            /** @description SHA-384 en hexadecimal (96 caracteres). */
+            cufe: string;
+            status: components["schemas"]["EInvoiceStatus"];
+            environment: components["schemas"]["EInvoiceEnvironment"];
+            /** Format: date-time */
+            issued_at: string;
+            provider: string;
+            provider_ref: string;
+            message: string;
+            /** @description Consulta pública del documento en la DIAN; es el contenido del QR. */
+            qr_url: string;
+            resolution: {
+                number: string;
+                prefix: string;
+                from_number: number;
+                to_number: number;
+                /** Format: date */
+                valid_from: string;
+                /** Format: date */
+                valid_to: string;
+            };
+            issuer: null | {
+                legal_name: string;
+                nit: string;
+                dv: string;
+                tax_level_codes: string;
+                address: string;
+                city: string;
+                department: string;
+                phone: string;
+                email: string;
+            };
+        };
         /** @enum {string} */
         PurchaseStatus: "draft" | "sent" | "partial" | "received" | "cancelled";
         PurchaseLine: {
@@ -1248,6 +1504,7 @@ export interface components {
             lines?: components["schemas"]["DocLine"][];
             payments?: components["schemas"]["Payment"][];
             related?: components["schemas"]["DocRef"][];
+            einvoice?: components["schemas"]["EInvoiceRef"];
         };
         LineRequest: {
             /** Format: uuid */
@@ -1379,6 +1636,24 @@ export interface components {
         };
     };
     responses: {
+        /** @description Datos fiscales, proveedor y resoluciones de numeración. */
+        EInvoicingSettings: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["EInvoicingSettings"];
+            };
+        };
+        /** @description Factura electrónica con lo que necesita su representación gráfica. */
+        EInvoice: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["EInvoice"];
+            };
+        };
         /** @description Orden de compra con sus líneas. */
         PurchaseOrder: {
             headers: {
@@ -2737,6 +3012,152 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["PurchaseOrder"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getEInvoicingSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["EInvoicingSettings"];
+            403: components["responses"]["Error"];
+        };
+    };
+    saveEInvoiceProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EInvoiceProfile"];
+            };
+        };
+        responses: {
+            200: components["responses"]["EInvoicingSettings"];
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    createBillingResolution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingResolutionRequest"];
+            };
+        };
+        responses: {
+            201: components["responses"]["EInvoicingSettings"];
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    updateBillingResolution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    active: boolean;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["EInvoicingSettings"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getEInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["EInvoice"];
+            404: components["responses"]["Error"];
+        };
+    };
+    emitEInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["EInvoice"];
+            201: components["responses"]["EInvoice"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getEInvoiceXML: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nombre de archivo y contenido del XML. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        filename: string;
+                        content: string;
+                    };
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    sendEInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["EInvoice"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };

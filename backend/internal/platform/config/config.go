@@ -3,7 +3,9 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +33,9 @@ type Config struct {
 	// (METRICS_ADDR, p. ej. ":9090"). Vacía = sin métricas. Es un puerto
 	// aparte: nunca se publica junto a la API.
 	MetricsAddr string
+	// EInvoiceProvider: proveedor tecnológico de facturación electrónica DIAN
+	// (EINVOICE_PROVIDER). "none" genera número, CUFE y XML sin transmitirlos.
+	EInvoiceProvider string
 	// DBStatementTimeout corta cualquier consulta que pase de este tiempo
 	// (DB_STATEMENT_TIMEOUT, 30 s por defecto).
 	DBStatementTimeout time.Duration
@@ -62,18 +67,19 @@ func duration(key string, def time.Duration) time.Duration {
 
 func Load() (Config, error) {
 	c := Config{
-		Addr:           env("ADDR", ":"+env("PORT", "8080")), // PORT lo definen Render, Railway, Heroku…
-		DatabaseURL:    env("DATABASE_URL", "postgres://orbita:orbita@localhost:5432/orbita?sslmode=disable"),
-		JWTSecret:      []byte(os.Getenv("JWT_SECRET")),
-		AllowSignup:    env("ALLOW_SIGNUP", "true") == "true",
-		DemoMode:       env("DEMO_MODE", "false") == "true",
-		TrustProxy:     env("TRUST_PROXY", "false") == "true",
-		ClientIPHeader: env("CLIENT_IP_HEADER", ""),
-		MetricsAddr:    env("METRICS_ADDR", ""),
-		AIBaseURL:      strings.TrimRight(env("AI_BASE_URL", ""), "/"),
-		AIAPIKey:       os.Getenv("AI_API_KEY"),
-		AIModel:        env("AI_MODEL", ""),
-		AITimeout:      90 * time.Second,
+		Addr:             env("ADDR", ":"+env("PORT", "8080")), // PORT lo definen Render, Railway, Heroku…
+		DatabaseURL:      env("DATABASE_URL", "postgres://orbita:orbita@localhost:5432/orbita?sslmode=disable"),
+		JWTSecret:        []byte(os.Getenv("JWT_SECRET")),
+		AllowSignup:      env("ALLOW_SIGNUP", "true") == "true",
+		DemoMode:         env("DEMO_MODE", "false") == "true",
+		TrustProxy:       env("TRUST_PROXY", "false") == "true",
+		ClientIPHeader:   env("CLIENT_IP_HEADER", ""),
+		MetricsAddr:      env("METRICS_ADDR", ""),
+		EInvoiceProvider: env("EINVOICE_PROVIDER", "none"),
+		AIBaseURL:        strings.TrimRight(env("AI_BASE_URL", ""), "/"),
+		AIAPIKey:         os.Getenv("AI_API_KEY"),
+		AIModel:          env("AI_MODEL", ""),
+		AITimeout:        90 * time.Second,
 	}
 	c.AIMaxConcurrent = 8
 	if n, err := strconv.Atoi(env("AI_MAX_CONCURRENT", "8")); err == nil && n > 0 {
@@ -114,6 +120,9 @@ func Load() (Config, error) {
 func (c Config) Validate() error {
 	if len(c.DataKey) < 32 {
 		return errors.New("DATA_ENCRYPTION_KEY debe tener al menos 32 caracteres")
+	}
+	if c.EInvoiceProvider != "" && !slices.Contains(EInvoiceProviders, c.EInvoiceProvider) {
+		return fmt.Errorf("EINVOICE_PROVIDER desconocido %q; opciones: %s", c.EInvoiceProvider, strings.Join(EInvoiceProviders, ", "))
 	}
 	if !c.Production {
 		return nil
@@ -157,6 +166,10 @@ func isPrivateHost(u string) bool {
 	}
 	return false
 }
+
+// EInvoiceProviders son los valores válidos de EINVOICE_PROVIDER. Al agregar un
+// proveedor en einvoicing.NewProvider, se agrega aquí también.
+var EInvoiceProviders = []string{"none"}
 
 // AIEnabled indica si hay un proveedor de IA configurado. El ERP funciona igual sin él.
 func (c Config) AIEnabled() bool { return c.AIBaseURL != "" && c.AIModel != "" }
