@@ -23,7 +23,7 @@ frontend/src/
 │   ├── format.ts         # Intl por idioma, etiquetas de estados
 │   └── routes.ts         # pantallas diferidas con precarga
 ├── components/           # Layout, ui (Modal, Pager, Tabs, BackLink…), CommandPalette, BarChart, SafeMarkdown
-└── features/<dominio>/   # una carpeta por pantalla: contacts, deals, sales, products…
+└── features/<dominio>/   # una carpeta por pantalla: contacts, deals, sales, purchases, einvoicing, products…
 ```
 
 La app replica la misma separación (`src/i18n`, `src/lib`, `src/components`) con las rutas en `src/app` según Expo Router.

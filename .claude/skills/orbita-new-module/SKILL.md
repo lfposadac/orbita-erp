@@ -5,7 +5,7 @@ description: Agrega un módulo de negocio nuevo a Órbita (backend Go + migraci�
 
 # Agregar un módulo a Órbita
 
-Lee primero `AGENTS.md` y `docs/architecture.md`. Antes de crear un módulo, confirma que la funcionalidad no pertenece a uno existente (`identity`, `crm`, `inventory`, `sales`, `reports`, `assistant`).
+Lee primero `AGENTS.md` y `docs/architecture.md`. Antes de crear un módulo, confirma que la funcionalidad no pertenece a uno existente (`identity`, `crm`, `inventory`, `sales`, `purchases`, `einvoicing`, `reports`, `assistant`).
 
 ## 1. Esquema
 

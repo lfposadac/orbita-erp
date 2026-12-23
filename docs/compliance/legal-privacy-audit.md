@@ -71,6 +71,7 @@ Verificado en el build: el JavaScript y el CSS publicados no contienen dominios 
 - Las cifras del tablero salen de esos datos; no se presentan como métricas reales de clientes.
 - No hay logos de clientes, testimonios, número de usuarios ni premios.
 - Las facturas son documentos comerciales internos: ahora se aclara en el README y en los términos que **no es facturación electrónica DIAN**.
+- Revisado al agregar la facturación electrónica (diciembre de 2026): la cláusula de los términos sigue siendo cierta, porque Órbita prepara número, CUFE, XML y QR pero no está autorizada por la DIAN ni transmite sin un proveedor tecnológico. Se mantiene sin cambiar la versión de los términos. **Al conectar un proveedor** hay que reescribirla (qué hace Órbita, qué hace el proveedor, conservación de facturas) y subir la versión, lo que pide aceptarlos de nuevo.
 
 ## Pendientes del responsable
 
