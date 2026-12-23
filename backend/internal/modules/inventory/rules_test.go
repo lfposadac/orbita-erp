@@ -114,3 +114,24 @@ func TestCheckAdjustment(t *testing.T) {
 		})
 	}
 }
+
+func TestWeightedCost(t *testing.T) {
+	cases := []struct {
+		name                       string
+		stock, cost, qty, unitCost float64
+		want                       float64
+	}{
+		{"sin existencias toma el costo de la compra", 0, 0, 10, 1500, 1500},
+		{"promedio ponderado", 10, 1000, 10, 2000, 1500},
+		{"pocas unidades caras pesan poco", 90, 1000, 10, 2000, 1100},
+		{"redondea a centavos", 3, 10, 1, 11, 10.25},
+		{"misma compra al mismo costo no cambia nada", 5, 800, 5, 800, 800},
+		{"stock negativo por un ajuste: costo de la compra", -2, 900, 5, 1200, 1200},
+		{"compra gratis (obsequio del proveedor)", 10, 1000, 10, 0, 500},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.InDelta(t, tc.want, weightedCost(tc.stock, tc.cost, tc.qty, tc.unitCost), 1e-9)
+		})
+	}
+}
