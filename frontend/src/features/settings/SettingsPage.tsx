@@ -10,10 +10,12 @@ import { useSearchParams } from 'react-router'
 import { t } from '../../i18n'
 import { SecurityPanel } from './SecurityPanel'
 import { PrivacyPanel } from './PrivacyPanel'
+import { EInvoicingPanel } from '../einvoicing/EInvoicingPanel'
 
 const actionLabel = (): Record<string, string> => ({
   create: t('creó'), update: t('editó'), delete: t('eliminó'), move: t('movió'), convert: t('convirtió'), cancel: t('anuló'),
   payment: t('registró pago en'), status: t('cambió estado de'), adjust: t('ajustó stock de'),
+  emit: t('emitió como electrónica la'), send: t('reenvió a la DIAN la'),
 })
 // Eventos de seguridad (entity = 'security'): frase completa por acción.
 const securityLabel = (): Record<string, string> => ({
@@ -27,8 +29,9 @@ const securityLabel = (): Record<string, string> => ({
 })
 const entityLabel = (): Record<string, string> => ({
   contact: t('contacto'), deal: t('negocio'), product: t('producto'), quote: t('cotización'), order: t('pedido'), invoice: t('factura'), user: t('usuario'), settings: t('configuración'),
+  einvoice: t('factura'), einvoice_profile: t('datos fiscales'), billing_resolution: t('resolución de numeración'),
 })
-type SettingsTab = 'company' | 'team' | 'security' | 'privacy' | 'audit'
+type SettingsTab = 'company' | 'team' | 'einvoicing' | 'security' | 'privacy' | 'audit'
 const TABS: SettingsTab[] = ['company', 'team', 'security', 'privacy']
 
 export default function SettingsPage() {
@@ -47,7 +50,8 @@ export default function SettingsPage() {
   const auditPage = usePaged(audit.data, 10)
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab')
-  const tab: SettingsTab = TABS.includes(tabParam as SettingsTab) || (tabParam === 'audit' && can.manage) ? (tabParam as SettingsTab) : 'company'
+  const managerTab = (tabParam === 'audit' || tabParam === 'einvoicing') && can.manage
+  const tab: SettingsTab = TABS.includes(tabParam as SettingsTab) || managerTab ? (tabParam as SettingsTab) : 'company'
   const setTab = (v: SettingsTab) => setParams({ tab: v }, { replace: true })
 
   const saveSettings = useMutation({
@@ -73,7 +77,7 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHead title={t('Ajustes')} subtitle={t('Empresa, equipo, seguridad, privacidad y auditoría.')} />
+      <PageHead title={t('Ajustes')} subtitle={t('Empresa, equipo, facturación electrónica, seguridad, privacidad y auditoría.')} />
       <Tabs
         label={t('Secciones de ajustes')}
         value={tab}
@@ -81,6 +85,7 @@ export default function SettingsPage() {
         tabs={[
           { id: 'company', label: t('Empresa') },
           { id: 'team', label: t('Equipo'), badge: users.data?.length },
+          ...(can.manage ? [{ id: 'einvoicing' as const, label: t('Facturación electrónica') }] : []),
           { id: 'security', label: t('Seguridad') },
           { id: 'privacy', label: t('Privacidad') },
           ...(can.manage ? [{ id: 'audit' as const, label: t('Auditoría') }] : []),
@@ -170,6 +175,7 @@ export default function SettingsPage() {
         </section>
         )}
 
+        {tab === 'einvoicing' && can.manage && <EInvoicingPanel />}
         {tab === 'security' && <SecurityPanel />}
         {tab === 'privacy' && <PrivacyPanel />}
 
