@@ -27,6 +27,10 @@ type Config struct {
 	AIAPIKey       string
 	AIModel        string
 	AITimeout      time.Duration
+	// MetricsAddr: dirección del servidor de métricas de Prometheus
+	// (METRICS_ADDR, p. ej. ":9090"). Vacía = sin métricas. Es un puerto
+	// aparte: nunca se publica junto a la API.
+	MetricsAddr string
 	// DBStatementTimeout corta cualquier consulta que pase de este tiempo
 	// (DB_STATEMENT_TIMEOUT, 30 s por defecto).
 	DBStatementTimeout time.Duration
@@ -65,6 +69,7 @@ func Load() (Config, error) {
 		DemoMode:       env("DEMO_MODE", "false") == "true",
 		TrustProxy:     env("TRUST_PROXY", "false") == "true",
 		ClientIPHeader: env("CLIENT_IP_HEADER", ""),
+		MetricsAddr:    env("METRICS_ADDR", ""),
 		AIBaseURL:      strings.TrimRight(env("AI_BASE_URL", ""), "/"),
 		AIAPIKey:       os.Getenv("AI_API_KEY"),
 		AIModel:        env("AI_MODEL", ""),

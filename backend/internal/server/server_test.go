@@ -35,6 +35,7 @@ type env struct {
 	t    *testing.T
 	h    http.Handler
 	pool *pgxpool.Pool
+	cfg  config.Config
 }
 
 func setup(t *testing.T, mutate ...func(*config.Config)) *env {
@@ -60,7 +61,7 @@ func setup(t *testing.T, mutate ...func(*config.Config)) *env {
 		m(&cfg)
 	}
 	log := slog.New(slog.NewTextHandler(logOut(), nil))
-	return &env{t: t, h: server.New(cfg, pool, log).Handler(), pool: pool}
+	return &env{t: t, h: server.New(cfg, pool, log).Handler(), pool: pool, cfg: cfg}
 }
 
 type resp struct {
