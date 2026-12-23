@@ -1,5 +1,13 @@
 # Órbita: ERP + CRM para pymes
 
+[![CI](https://github.com/lfposadac/orbita-erp/actions/workflows/ci.yml/badge.svg)](https://github.com/lfposadac/orbita-erp/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/lfposadac/orbita-erp/actions/workflows/codeql.yml/badge.svg)](https://github.com/lfposadac/orbita-erp/actions/workflows/codeql.yml)
+[![Versión](https://img.shields.io/github/v/tag/lfposadac/orbita-erp?label=versi%C3%B3n)](CHANGELOG.md)
+[![Go](https://img.shields.io/github/go-mod/go-version/lfposadac/orbita-erp?filename=backend%2Fgo.mod)](backend/go.mod)
+[![Demo](https://img.shields.io/badge/demo-en%20vivo-7c3aed)](https://lfposadac.github.io/orbita-erp/)
+
+> **In English:** Órbita is a multi-tenant ERP + CRM for small businesses: a modular Go monolith on PostgreSQL, a React/TypeScript web app and an Expo (React Native) app sharing a client generated from an OpenAPI contract, plus a provider-agnostic AI assistant with read-only, tenant-scoped tools and streamed answers. It ships with integration, unit, contract and Playwright end-to-end tests, SAST and dependency scanning in CI, MFA, and SOC 2 / ISO 27001-oriented controls. **[Live demo](https://lfposadac.github.io/orbita-erp/)** (demo@orbita.dev / demo-orbita-2026) · UI in English or Spanish, following your browser.
+
 Órbita reúne en una sola aplicación lo que una pyme comercial necesita para vender: clientes, pipeline, cotizaciones, pedidos, facturas, cartera e inventario. Además trae un asistente de IA que responde preguntas sobre el negocio con los datos reales de la empresa, **con el modelo que tú elijas**: local y gratuito con Ollama, o cualquier proveedor compatible con la API de OpenAI.
 
 Es multiempresa (SaaS) desde el diseño, se despliega con un solo `docker compose up` y no depende de ningún proveedor de IA para funcionar. Tiene cliente web (React) y app móvil (React Native con Expo), ambos **en español e inglés** según el idioma del navegador o del teléfono.
@@ -14,6 +22,10 @@ Ambas usan la API Go real en Render. Entra con **demo@orbita.dev** / **demo-orbi
 - El servidor es del plan gratuito: si nadie lo ha usado en los últimos 15 minutos tarda cerca de un minuto en despertar. La pantalla de inicio lo avisa.
 - Los datos se recrean cada vez que el servidor arranca, así que puedes crear, convertir y facturar sin miedo.
 - La misma app corre en el teléfono con Expo Go (`cd mobile && npx expo start`).
+
+![Cotización, pedido, factura y pago parcial en la demo](docs/screenshots/flujo-venta.gif)
+
+*Cotización → pedido → factura → pago parcial, sin volver a digitar nada. Es el mismo recorrido que prueba Playwright en cada cambio.*
 
 ![Tablero principal](docs/screenshots/dashboard.png)
 
@@ -116,6 +128,20 @@ flowchart LR
 ```
 
 Monolito modular: cada módulo de negocio es un paquete Go con sus rutas, validaciones y consultas; la plataforma compartida (`internal/platform`) resuelve auth, base de datos, errores y aislamiento entre empresas. Detalle completo en [docs/architecture.md](docs/architecture.md) y las decisiones en [docs/adr/](docs/adr/).
+
+## Calidad y pruebas
+
+Cada cambio pasa por el CI antes de llegar a `main`:
+
+| Capa | Qué se prueba |
+| --- | --- |
+| **Reglas de negocio (Go)** | Tablas de casos para el ciclo cotización → pedido → factura, pagos, validaciones e inventario, sin base de datos |
+| **Integración (Go + PostgreSQL real)** | Cada endpoint, aislamiento entre empresas, IDOR, concurrencia de inventario, con `-race` |
+| **Contrato** | `docs/openapi.yaml` contra el router de Go; los tipos de la web y la app se generan desde ahí |
+| **Asistente de IA** | Modelo falso que intenta saltar a otra empresa o borrar datos: las herramientas solo ven la empresa de la sesión |
+| **Clientes (Vitest)** | Renovación de tokens con una sola petición en vuelo, sesión, idiomas |
+| **Punta a punta (Playwright)** | El flujo de venta completo en Chromium contra `docker compose` |
+| **Seguridad** | gosec, govulncheck, CodeQL, npm audit, gitleaks y SBOM CycloneDX |
 
 ## Seguridad
 
