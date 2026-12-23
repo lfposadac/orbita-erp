@@ -30,6 +30,11 @@ tags:
   - name: ventas
   - name: compras
     description: Órdenes de compra a proveedores; recibirlas suma inventario y actualiza el costo promedio.
+  - name: facturación electrónica
+    description: >-
+      Facturación electrónica DIAN (anexo técnico 1.9): datos fiscales, resoluciones de numeración,
+      CUFE, XML UBL 2.1 sin firmar y QR. La firma y la transmisión las hace el proveedor tecnológico
+      configurado en EINVOICE_PROVIDER (ver docs/einvoicing.md).
   - name: reportes
   - name: asistente
   - name: sistema
@@ -913,6 +918,120 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
+  /einvoicing:
+    get:
+      tags: [facturación electrónica]
+      operationId: getEInvoicingSettings
+      description: Solo owner y admin. La clave técnica de las resoluciones nunca se devuelve.
+      responses:
+        "200": { $ref: "#/components/responses/EInvoicingSettings" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /einvoicing/profile:
+    put:
+      tags: [facturación electrónica]
+      operationId: saveEInvoiceProfile
+      description: Crea o reemplaza los datos fiscales del emisor. Solo owner y admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EInvoiceProfile" }
+      responses:
+        "200": { $ref: "#/components/responses/EInvoicingSettings" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /einvoicing/resolutions:
+    post:
+      tags: [facturación electrónica]
+      operationId: createBillingResolution
+      description: Registra una resolución de numeración. Si queda activa (por defecto), desactiva la anterior. Solo owner y admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BillingResolutionRequest" }
+      responses:
+        "201": { $ref: "#/components/responses/EInvoicingSettings" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /einvoicing/resolutions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      tags: [facturación electrónica]
+      operationId: updateBillingResolution
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [active]
+              properties:
+                active: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/EInvoicingSettings" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /documents/{id}/einvoice:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [facturación electrónica]
+      operationId: getEInvoice
+      responses:
+        "200": { $ref: "#/components/responses/EInvoice" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [facturación electrónica]
+      operationId: emitEInvoice
+      description: >-
+        Convierte la factura en factura electrónica: toma el siguiente número de la resolución activa
+        (bajo bloqueo, sin huecos), calcula el CUFE y genera el XML. Idempotente: si ya existe devuelve
+        la misma con 200. Si hay proveedor configurado, la transmite.
+      responses:
+        "200": { $ref: "#/components/responses/EInvoice" }
+        "201": { $ref: "#/components/responses/EInvoice" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /documents/{id}/einvoice/xml:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [facturación electrónica]
+      operationId: getEInvoiceXML
+      description: XML UBL 2.1 sin firmar, dentro de JSON para que los clientes lo pidan con su sesión.
+      responses:
+        "200":
+          description: Nombre de archivo y contenido del XML.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [filename, content]
+                properties:
+                  filename: { type: string }
+                  content: { type: string }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /documents/{id}/einvoice/send:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [facturación electrónica]
+      operationId: sendEInvoice
+      description: Reintenta la transmisión con el mismo número y CUFE. 409 sin proveedor o si ya se transmitió.
+      responses:
+        "200": { $ref: "#/components/responses/EInvoice" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
   /dashboard:
     get:
       tags: [reportes]
@@ -1035,6 +1154,16 @@ components:
           schema: { $ref: "#/components/schemas/DocumentRequest" }
 
   responses:
+    EInvoicingSettings:
+      description: Datos fiscales, proveedor y resoluciones de numeración.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/EInvoicingSettings" }
+    EInvoice:
+      description: Factura electrónica con lo que necesita su representación gráfica.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/EInvoice" }
     PurchaseOrder:
       description: Orden de compra con sus líneas.
       content:
@@ -1088,6 +1217,137 @@ components:
           schema: { $ref: "#/components/schemas/SalesDocument" }
 
   schemas:
+    EInvoiceStatus:
+      type: string
+      enum: [generated, sent, accepted, rejected]
+      description: generated = número, CUFE y XML listos sin transmitir.
+    EInvoiceEnvironment:
+      type: string
+      enum: [test, production]
+    EInvoiceProfile:
+      type: object
+      required: [nit, dv, legal_name, person_type, address, city, city_code, department, department_code, email]
+      properties:
+        nit: { type: string, description: Sin dígito de verificación. }
+        dv: { type: string }
+        legal_name: { type: string }
+        person_type: { type: integer, enum: [1, 2], description: 1 jurídica, 2 natural. }
+        tax_level_codes: { type: string, description: "Responsabilidades del RUT separadas por punto y coma, p. ej. O-13;O-15." }
+        tax_scheme: { type: string, enum: ["01", "ZZ"] }
+        address: { type: string }
+        city: { type: string }
+        city_code: { type: string, description: Código DANE del municipio (5 dígitos). }
+        department: { type: string }
+        department_code: { type: string, description: Código DANE del departamento (2 dígitos). }
+        postal_code: { type: string }
+        phone: { type: string }
+        email: { type: string, format: email }
+        environment: { $ref: "#/components/schemas/EInvoiceEnvironment" }
+    EInvoiceProfileOut:
+      allOf:
+        - $ref: "#/components/schemas/EInvoiceProfile"
+        - type: object
+          required: [tax_level_codes, tax_scheme, postal_code, phone, environment, updated_at]
+          properties:
+            updated_at: { type: string, format: date-time }
+    ResolutionState:
+      type: object
+      required: [remaining, exhausted, expired, not_yet_valid, running_low, expiring_soon]
+      properties:
+        remaining: { type: integer }
+        exhausted: { type: boolean }
+        expired: { type: boolean }
+        not_yet_valid: { type: boolean }
+        running_low: { type: boolean, description: Quedan menos del 10 % o menos de 100 números. }
+        expiring_soon: { type: boolean, description: Vence en 30 días o menos. }
+    BillingResolution:
+      type: object
+      required: [id, resolution_number, prefix, from_number, to_number, next_number, valid_from, valid_to, active, created_at, state]
+      properties:
+        id: { type: string, format: uuid }
+        resolution_number: { type: string }
+        prefix: { type: string }
+        from_number: { type: integer }
+        to_number: { type: integer }
+        next_number: { type: integer }
+        valid_from: { type: string, format: date }
+        valid_to: { type: string, format: date }
+        active: { type: boolean }
+        created_at: { type: string, format: date-time }
+        state: { $ref: "#/components/schemas/ResolutionState" }
+    BillingResolutionRequest:
+      type: object
+      required: [resolution_number, from_number, to_number, valid_from, valid_to, technical_key]
+      properties:
+        resolution_number: { type: string }
+        prefix: { type: string, maxLength: 4 }
+        from_number: { type: integer, minimum: 1 }
+        to_number: { type: integer }
+        next_number: { type: integer, description: Para seguir una numeración que venía de otro sistema. Por defecto from_number. }
+        valid_from: { type: string, format: date }
+        valid_to: { type: string, format: date }
+        technical_key: { type: string, writeOnly: true, description: Se guarda cifrada y nunca se devuelve. }
+        active: { type: boolean, default: true }
+    EInvoicingSettings:
+      type: object
+      required: [profile, provider, provider_configured, resolutions]
+      properties:
+        profile:
+          oneOf:
+            - $ref: "#/components/schemas/EInvoiceProfileOut"
+            - type: "null"
+        provider: { type: string }
+        provider_configured: { type: boolean }
+        resolutions:
+          type: array
+          items: { $ref: "#/components/schemas/BillingResolution" }
+    EInvoiceRef:
+      type: object
+      required: [number, cufe, status, environment]
+      properties:
+        number: { type: string }
+        cufe: { type: string }
+        status: { $ref: "#/components/schemas/EInvoiceStatus" }
+        environment: { $ref: "#/components/schemas/EInvoiceEnvironment" }
+    EInvoice:
+      type: object
+      required: [document_id, number, cufe, status, environment, issued_at, provider, provider_ref, message, qr_url, resolution, issuer]
+      properties:
+        document_id: { type: string, format: uuid }
+        number: { type: string }
+        cufe: { type: string, description: SHA-384 en hexadecimal (96 caracteres). }
+        status: { $ref: "#/components/schemas/EInvoiceStatus" }
+        environment: { $ref: "#/components/schemas/EInvoiceEnvironment" }
+        issued_at: { type: string, format: date-time }
+        provider: { type: string }
+        provider_ref: { type: string }
+        message: { type: string }
+        qr_url: { type: string, description: Consulta pública del documento en la DIAN; es el contenido del QR. }
+        resolution:
+          type: object
+          required: [number, prefix, from_number, to_number, valid_from, valid_to]
+          properties:
+            number: { type: string }
+            prefix: { type: string }
+            from_number: { type: integer }
+            to_number: { type: integer }
+            valid_from: { type: string, format: date }
+            valid_to: { type: string, format: date }
+        issuer:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [legal_name, nit, dv, tax_level_codes, address, city, department, phone, email]
+              properties:
+                legal_name: { type: string }
+                nit: { type: string }
+                dv: { type: string }
+                tax_level_codes: { type: string }
+                address: { type: string }
+                city: { type: string }
+                department: { type: string }
+                phone: { type: string }
+                email: { type: string }
     PurchaseStatus:
       type: string
       enum: [draft, sent, partial, received, cancelled]
@@ -1519,6 +1779,7 @@ components:
         related:
           type: array
           items: { $ref: "#/components/schemas/DocRef" }
+        einvoice: { $ref: "#/components/schemas/EInvoiceRef" }
     LineRequest:
       type: object
       required: [qty]
