@@ -37,3 +37,13 @@ func checkAdjustment(stock, qty float64, track bool) error {
 	}
 	return nil
 }
+
+// weightedCost es el costo promedio ponderado tras una entrada: el inventario
+// que había vale su costo y lo que entra vale lo que se pagó. Si no había
+// existencias (o estaban en negativo por un ajuste), el costo es el de la compra.
+func weightedCost(stock, cost, qty, unitCost float64) float64 {
+	if stock <= 0 || stock+qty <= 0 {
+		return httpx.Round2(unitCost)
+	}
+	return httpx.Round2((stock*cost + qty*unitCost) / (stock + qty))
+}

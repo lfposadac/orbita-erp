@@ -226,8 +226,9 @@ func (h *Handler) listMovements(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := h.DB.Query(r.Context(), `
-		SELECT m.id, m.qty::float8, m.reason, COALESCE(d.number,''), COALESCE(u.name,''), m.created_at
-		FROM stock_movements m LEFT JOIN documents d ON d.id=m.document_id LEFT JOIN users u ON u.id=m.user_id
+		SELECT m.id, m.qty::float8, m.reason, COALESCE(d.number, po.number, ''), COALESCE(u.name,''), m.created_at
+		FROM stock_movements m LEFT JOIN documents d ON d.id=m.document_id
+		LEFT JOIN purchase_orders po ON po.id=m.purchase_order_id LEFT JOIN users u ON u.id=m.user_id
 		WHERE m.product_id=$1 AND m.tenant_id=$2 ORDER BY m.created_at DESC LIMIT 100`, id, p.TenantID)
 	if err != nil {
 		h.Fail(w, r, err)
@@ -251,6 +252,30 @@ func (h *Handler) listMovements(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, out)
+}
+
+// ReceiveStock suma al inventario lo recibido de una compra y actualiza el
+// costo promedio ponderado del producto. Bloquea la fila del producto
+// (FOR UPDATE): una venta o un ajuste simultáneo esperan a que termine.
+// Devuelve false si el producto no controla inventario (no hace nada).
+func ReceiveStock(ctx context.Context, tx httpx.Querier, p auth.Principal, productID string, qty, unitCost float64, reason, purchaseOrderID string) (bool, error) {
+	var stock, cost float64
+	var track bool
+	err := tx.QueryRow(ctx, `SELECT stock::float8, cost::float8, track_stock FROM products WHERE id=$1 AND tenant_id=$2 FOR UPDATE`,
+		productID, p.TenantID).Scan(&stock, &cost, &track)
+	if err != nil {
+		return false, err
+	}
+	if !track {
+		return false, nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE products SET stock=stock+$2, cost=$3 WHERE id=$1`,
+		productID, qty, weightedCost(stock, cost, qty, unitCost)); err != nil {
+		return false, err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO stock_movements(tenant_id,product_id,qty,reason,purchase_order_id,user_id) VALUES ($1,$2,$3,$4,$5,$6)`,
+		p.TenantID, productID, qty, reason, purchaseOrderID, p.UserID)
+	return true, err
 }
 
 // MoveStock descuenta (sign=-1) o devuelve (sign=+1) el inventario de las líneas de un documento.
