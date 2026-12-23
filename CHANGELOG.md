@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Agregado
+- **Métricas de Prometheus** (`METRICS_ADDR`, puerto aparte): peticiones y latencia por ruta, pool de PostgreSQL, y preguntas, herramientas, duración y tokens del asistente. Guía de consultas y alertas en `docs/observability.md`.
+
 ## [0.2.0] - 2026-12-22
 
 Seguridad (MFA, SOC 2 / ISO 27001), privacidad y documentos legales, español e inglés, app móvil con Expo, contrato OpenAPI con cliente compartido, asistente en streaming y pruebas en todas las capas.

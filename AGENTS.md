@@ -14,6 +14,7 @@ ERP + CRM multiempresa para pymes. Backend Go 1.26 + PostgreSQL 16; frontend Rea
 | `backend/internal/modules/<m>/` | Un paquete por módulo: `module.go` (Handler + Routes) y `handler.go` |
 | `backend/internal/server/` | Router, autenticación, `writeGuard`, montaje de módulos; pruebas de integración |
 | `backend/internal/llm/` | Cliente Chat Completions compatible con OpenAI |
+| `backend/internal/platform/metrics/` | Métricas de Prometheus (`METRICS_ADDR`): HTTP, pool y asistente, con etiquetas de cardinalidad fija |
 | `backend/cmd/api`, `backend/cmd/seed` | Servidor y datos demo |
 | `frontend/src/features/<dominio>/` | Pantallas |
 | `docs/openapi.yaml` | Contrato de la API (OpenAPI 3.1). `TestOpenAPIMatchesRoutes` lo compara con el router |
