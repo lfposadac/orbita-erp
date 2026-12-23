@@ -6,6 +6,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ### Agregado
 - **Pruebas de seguridad en el CI:** fuzzing de Go (validadores, reglas de negocio y streaming de IA) y DAST con OWASP ZAP contra el stack completo, pasivo en la web y activo con sesión en la API.
+- **Métricas de Prometheus** (`METRICS_ADDR`, puerto aparte): peticiones y latencia por ruta, pool de PostgreSQL, y preguntas, herramientas, duración y tokens del asistente. Guía de consultas y alertas en `docs/observability.md`.
 
 ### Corregido
 - Las validaciones de cantidades, precios, descuentos, IVA y ajustes de inventario rechazan NaN e infinitos (encontrado con fuzzing; JSON no los transporta, pero cada capa valida por su cuenta).
