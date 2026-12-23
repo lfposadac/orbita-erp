@@ -28,7 +28,9 @@ const advisories = new Map() // url -> {title, severity, packages}
 for (const [name, v] of Object.entries(report.vulnerabilities ?? {})) {
   if (v.severity !== 'high' && v.severity !== 'critical') continue
   for (const via of v.via) {
-    if (typeof via !== 'object') continue
+    // Solo cuentan las advertencias altas o críticas por sí mismas, no las
+    // moderadas que comparten paquete con una alta.
+    if (typeof via !== 'object' || (via.severity !== 'high' && via.severity !== 'critical')) continue
     const a = advisories.get(via.url) ?? { title: via.title, severity: via.severity, packages: new Set() }
     a.packages.add(name)
     advisories.set(via.url, a)
