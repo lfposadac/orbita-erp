@@ -2,6 +2,7 @@ package sales
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"orbita/internal/modules/inventory"
@@ -67,6 +68,15 @@ type Document struct {
 	Lines       []Line    `json:"lines,omitempty"`
 	Payments    []Payment `json:"payments,omitempty"`
 	Related     []DocRef  `json:"related,omitempty"`
+	// EInvoice es el resumen de la factura electrónica, si ya se generó (módulo einvoicing).
+	EInvoice *EInvoiceRef `json:"einvoice,omitempty"`
+}
+
+type EInvoiceRef struct {
+	Number      string `json:"number"`
+	CUFE        string `json:"cufe"`
+	Status      string `json:"status"`
+	Environment string `json:"environment"`
 }
 
 const docSelect = `SELECT d.id, d.kind, d.number, d.status, d.contact_id, c.name, c.tax_id, d.source_id,
@@ -159,7 +169,20 @@ func (h *Handler) loadDocument(ctx context.Context, q httpx.Querier, tenantID, i
 		err := row.Scan(&x.ID, &x.Kind, &x.Number, &x.Status)
 		return x, err
 	})
-	return d, err
+	if err != nil || d.Kind != KindInvoice {
+		return d, err
+	}
+	var e EInvoiceRef
+	err = q.QueryRow(ctx, `SELECT number, cufe, status, environment FROM einvoices WHERE document_id=$1 AND tenant_id=$2`, id, tenantID).
+		Scan(&e.Number, &e.CUFE, &e.Status, &e.Environment)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return d, nil
+	case err != nil:
+		return d, err
+	}
+	d.EInvoice = &e
+	return d, nil
 }
 
 func (h *Handler) getDocument(w http.ResponseWriter, r *http.Request) {
@@ -518,6 +541,14 @@ func (h *Handler) cancelDocument(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		case voidInvoice:
+			// Ante la DIAN una factura electrónica ya existe: no se anula, se corrige con una nota crédito.
+			var electronic bool
+			if err := tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM einvoices WHERE document_id=$1)`, id).Scan(&electronic); err != nil {
+				return err
+			}
+			if electronic {
+				return httpx.Errf(http.StatusConflict, "la factura ya se emitió como factura electrónica: no se anula, se corrige con una nota crédito")
+			}
 			if _, err := tx.Exec(r.Context(), `UPDATE documents SET status='void', updated_at=now() WHERE id=$1`, id); err != nil {
 				return err
 			}

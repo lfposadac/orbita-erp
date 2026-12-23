@@ -143,7 +143,12 @@ var exportTables = map[string]string{
 	"purchase_orders":      `SELECT * FROM purchase_orders WHERE tenant_id=$1`,
 	"purchase_order_lines": `SELECT l.* FROM purchase_order_lines l JOIN purchase_orders o ON o.id=l.order_id WHERE o.tenant_id=$1`,
 	"doc_sequences":        `SELECT * FROM doc_sequences WHERE tenant_id=$1`,
-	"audit_log":            `SELECT * FROM audit_log WHERE tenant_id=$1`,
+	"einvoice_profiles":    `SELECT * FROM einvoice_profiles WHERE tenant_id=$1`,
+	// Sin la clave técnica: va cifrada con la clave del servidor y no le sirve a nadie fuera de él.
+	"billing_resolutions": `SELECT id, resolution_number, prefix, from_number, to_number, next_number, valid_from, valid_to, active, created_at
+		FROM billing_resolutions WHERE tenant_id=$1`,
+	"einvoices": `SELECT * FROM einvoices WHERE tenant_id=$1`,
+	"audit_log": `SELECT * FROM audit_log WHERE tenant_id=$1`,
 }
 
 // exportTenant entrega todos los datos de la empresa en JSON (portabilidad;

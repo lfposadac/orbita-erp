@@ -1,0 +1,545 @@
+package einvoicing
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"orbita/internal/platform/httpx"
+)
+
+// ---------- datos fiscales y resoluciones ----------
+
+type Profile struct {
+	profileReq
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type BillingResolution struct {
+	ID               string          `json:"id"`
+	ResolutionNumber string          `json:"resolution_number"`
+	Prefix           string          `json:"prefix"`
+	FromNumber       int64           `json:"from_number"`
+	ToNumber         int64           `json:"to_number"`
+	NextNumber       int64           `json:"next_number"`
+	ValidFrom        string          `json:"valid_from"`
+	ValidTo          string          `json:"valid_to"`
+	Active           bool            `json:"active"`
+	CreatedAt        time.Time       `json:"created_at"`
+	State            ResolutionState `json:"state"`
+}
+
+type Settings struct {
+	Profile            *Profile            `json:"profile"`
+	Provider           string              `json:"provider"`
+	ProviderConfigured bool                `json:"provider_configured"`
+	Resolutions        []BillingResolution `json:"resolutions"`
+}
+
+func requireManage(r *http.Request) error {
+	if !httpx.Principal(r).Role.CanManage() {
+		return httpx.Errf(http.StatusForbidden, "solo owner o admin")
+	}
+	return nil
+}
+
+const profileCols = `nit, dv, legal_name, person_type, tax_level_codes, tax_scheme, address, city, city_code,
+	department, department_code, postal_code, phone, email, environment, updated_at`
+
+func scanProfile(row pgx.Row) (*Profile, error) {
+	var p Profile
+	err := row.Scan(&p.NIT, &p.DV, &p.LegalName, &p.PersonType, &p.TaxLevelCodes, &p.TaxScheme, &p.Address, &p.City, &p.CityCode,
+		&p.Department, &p.DepartmentCode, &p.PostalCode, &p.Phone, &p.Email, &p.Environment, &p.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return &p, err
+}
+
+func (h *Handler) loadProfile(ctx context.Context, q httpx.Querier, tenantID string) (*Profile, error) {
+	return scanProfile(q.QueryRow(ctx, `SELECT `+profileCols+` FROM einvoice_profiles WHERE tenant_id=$1`, tenantID))
+}
+
+func (h *Handler) listResolutions(ctx context.Context, tenantID string) ([]BillingResolution, error) {
+	rows, err := h.DB.Query(ctx, `SELECT id, resolution_number, prefix, from_number, to_number, next_number,
+		valid_from, valid_to, active, created_at FROM billing_resolutions WHERE tenant_id=$1 ORDER BY active DESC, created_at DESC`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	today := h.Now().In(colombia)
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (BillingResolution, error) {
+		var x BillingResolution
+		var from, to time.Time
+		err := row.Scan(&x.ID, &x.ResolutionNumber, &x.Prefix, &x.FromNumber, &x.ToNumber, &x.NextNumber, &from, &to, &x.Active, &x.CreatedAt)
+		x.ValidFrom, x.ValidTo = from.Format(time.DateOnly), to.Format(time.DateOnly)
+		x.State = resolutionState(today, x.FromNumber, x.ToNumber, x.NextNumber, from, to)
+		return x, err
+	})
+}
+
+func (h *Handler) settings(ctx context.Context, tenantID string) (Settings, error) {
+	s := Settings{Provider: h.provider.Name(), ProviderConfigured: h.provider.Name() != "none"}
+	var err error
+	if s.Profile, err = h.loadProfile(ctx, h.DB, tenantID); err != nil {
+		return s, err
+	}
+	s.Resolutions, err = h.listResolutions(ctx, tenantID)
+	return s, err
+}
+
+func (h *Handler) getSettings(w http.ResponseWriter, r *http.Request) {
+	if err := requireManage(r); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	s, err := h.settings(r.Context(), httpx.Principal(r).TenantID)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, s)
+}
+
+func (h *Handler) saveProfile(w http.ResponseWriter, r *http.Request) {
+	if err := requireManage(r); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	p := httpx.Principal(r)
+	var req profileReq
+	if err := httpx.Decode(r, &req); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	if err := normalizeProfile(&req); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	_, err := h.DB.Exec(r.Context(), `INSERT INTO einvoice_profiles (tenant_id, nit, dv, legal_name, person_type, tax_level_codes,
+		tax_scheme, address, city, city_code, department, department_code, postal_code, phone, email, environment)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+		ON CONFLICT (tenant_id) DO UPDATE SET nit=$2, dv=$3, legal_name=$4, person_type=$5, tax_level_codes=$6, tax_scheme=$7,
+		address=$8, city=$9, city_code=$10, department=$11, department_code=$12, postal_code=$13, phone=$14, email=$15,
+		environment=$16, updated_at=now()`,
+		p.TenantID, req.NIT, req.DV, req.LegalName, req.PersonType, req.TaxLevelCodes, req.TaxScheme, req.Address, req.City,
+		req.CityCode, req.Department, req.DepartmentCode, req.PostalCode, req.Phone, req.Email, req.Environment)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	// La bitácora no guarda datos de la empresa, solo que cambiaron y el ambiente.
+	h.Audit(r.Context(), h.DB, p, "update", "einvoice_profile", "", map[string]string{"environment": req.Environment})
+	h.getSettings(w, r)
+}
+
+// techKeyAAD ata la clave técnica cifrada a su empresa: copiada a otra fila, no se descifra.
+func techKeyAAD(tenantID string) []byte { return []byte("einvoicing/technical-key:" + tenantID) }
+
+func (h *Handler) createResolution(w http.ResponseWriter, r *http.Request) {
+	if err := requireManage(r); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	p := httpx.Principal(r)
+	var req resolutionReq
+	if err := httpx.Decode(r, &req); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	if err := normalizeResolution(&req); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	sealed, err := h.box.Seal([]byte(req.TechnicalKey), techKeyAAD(p.TenantID))
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	active := req.Active == nil || *req.Active
+	var id string
+	err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
+		if active {
+			if _, err := tx.Exec(r.Context(), `UPDATE billing_resolutions SET active=false WHERE tenant_id=$1 AND active`, p.TenantID); err != nil {
+				return err
+			}
+		}
+		err := tx.QueryRow(r.Context(), `INSERT INTO billing_resolutions (tenant_id, resolution_number, prefix, from_number, to_number,
+			next_number, valid_from, valid_to, technical_key, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+			p.TenantID, req.ResolutionNumber, req.Prefix, req.FromNumber, req.ToNumber, *req.NextNumber, req.ValidFrom, req.ValidTo,
+			sealed, active).Scan(&id)
+		if err != nil {
+			return err
+		}
+		h.Audit(r.Context(), tx, p, "create", "billing_resolution", id, map[string]any{"prefix": req.Prefix, "active": active})
+		return nil
+	})
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	s, err := h.settings(r.Context(), p.TenantID)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, s)
+}
+
+func (h *Handler) updateResolution(w http.ResponseWriter, r *http.Request) {
+	if err := requireManage(r); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	p := httpx.Principal(r)
+	id, err := httpx.PathID(r)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	var req struct {
+		Active *bool `json:"active"`
+	}
+	if err := httpx.Decode(r, &req); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	if req.Active == nil {
+		h.Fail(w, r, httpx.Errf(http.StatusBadRequest, "indica si la resolución queda activa"))
+		return
+	}
+	err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
+		if *req.Active {
+			if _, err := tx.Exec(r.Context(), `UPDATE billing_resolutions SET active=false WHERE tenant_id=$1 AND active AND id<>$2`, p.TenantID, id); err != nil {
+				return err
+			}
+		}
+		tag, err := tx.Exec(r.Context(), `UPDATE billing_resolutions SET active=$3 WHERE id=$1 AND tenant_id=$2`, id, p.TenantID, *req.Active)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		h.Audit(r.Context(), tx, p, "update", "billing_resolution", id, map[string]bool{"active": *req.Active})
+		return nil
+	})
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	s, err := h.settings(r.Context(), p.TenantID)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, s)
+}
+
+// ---------- factura electrónica ----------
+
+type ResolutionRef struct {
+	Number     string `json:"number"`
+	Prefix     string `json:"prefix"`
+	FromNumber int64  `json:"from_number"`
+	ToNumber   int64  `json:"to_number"`
+	ValidFrom  string `json:"valid_from"`
+	ValidTo    string `json:"valid_to"`
+}
+
+type Issuer struct {
+	LegalName     string `json:"legal_name"`
+	NIT           string `json:"nit"`
+	DV            string `json:"dv"`
+	TaxLevelCodes string `json:"tax_level_codes"`
+	Address       string `json:"address"`
+	City          string `json:"city"`
+	Department    string `json:"department"`
+	Phone         string `json:"phone"`
+	Email         string `json:"email"`
+}
+
+type EInvoice struct {
+	DocumentID  string        `json:"document_id"`
+	Number      string        `json:"number"`
+	CUFE        string        `json:"cufe"`
+	Status      string        `json:"status"`
+	Environment string        `json:"environment"`
+	IssuedAt    time.Time     `json:"issued_at"`
+	Provider    string        `json:"provider"`
+	ProviderRef string        `json:"provider_ref"`
+	Message     string        `json:"message"`
+	QRURL       string        `json:"qr_url"`
+	Resolution  ResolutionRef `json:"resolution"`
+	Issuer      *Issuer       `json:"issuer"`
+}
+
+func (h *Handler) load(ctx context.Context, q httpx.Querier, tenantID, docID string) (EInvoice, error) {
+	var e EInvoice
+	var from, to time.Time
+	err := q.QueryRow(ctx, `SELECT e.document_id, e.number, e.cufe, e.status, e.environment, e.issued_at, e.provider, e.provider_ref,
+		e.message, r.resolution_number, r.prefix, r.from_number, r.to_number, r.valid_from, r.valid_to
+		FROM einvoices e JOIN billing_resolutions r ON r.id=e.resolution_id
+		WHERE e.document_id=$1 AND e.tenant_id=$2`, docID, tenantID).Scan(&e.DocumentID, &e.Number, &e.CUFE, &e.Status, &e.Environment,
+		&e.IssuedAt, &e.Provider, &e.ProviderRef, &e.Message, &e.Resolution.Number, &e.Resolution.Prefix, &e.Resolution.FromNumber,
+		&e.Resolution.ToNumber, &from, &to)
+	if err != nil {
+		return e, err
+	}
+	e.Resolution.ValidFrom, e.Resolution.ValidTo = from.Format(time.DateOnly), to.Format(time.DateOnly)
+	e.QRURL = QRURL(e.Environment, e.CUFE)
+	prof, err := h.loadProfile(ctx, q, tenantID)
+	if err != nil {
+		return e, err
+	}
+	if prof != nil {
+		e.Issuer = &Issuer{LegalName: prof.LegalName, NIT: prof.NIT, DV: prof.DV, TaxLevelCodes: prof.TaxLevelCodes, Address: prof.Address,
+			City: prof.City, Department: prof.Department, Phone: prof.Phone, Email: prof.Email}
+	}
+	return e, nil
+}
+
+func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
+	id, err := httpx.PathID(r)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	e, err := h.load(r.Context(), h.DB, httpx.Principal(r).TenantID, id)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, e)
+}
+
+func (h *Handler) getXML(w http.ResponseWriter, r *http.Request) {
+	id, err := httpx.PathID(r)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	var number, content string
+	if err := h.DB.QueryRow(r.Context(), `SELECT number, xml FROM einvoices WHERE document_id=$1 AND tenant_id=$2`,
+		id, httpx.Principal(r).TenantID).Scan(&number, &content); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	// JSON y no application/xml: los clientes solo hablan con la API a través
+	// de @orbita/api-client, que maneja la sesión.
+	httpx.JSON(w, http.StatusOK, map[string]string{"filename": "factura-" + number + ".xml", "content": content})
+}
+
+// emit convierte una factura de venta en factura electrónica. Es idempotente:
+// si ya existe devuelve la misma, con el mismo número y CUFE.
+func (h *Handler) emit(w http.ResponseWriter, r *http.Request) {
+	p := httpx.Principal(r)
+	id, err := httpx.PathID(r)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	created := false
+	var sub Submission
+	err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
+		var d struct {
+			kind, status, notes, contactID, subtotal, tax, total string
+			issue                                                time.Time
+			due                                                  *time.Time
+		}
+		err := tx.QueryRow(r.Context(), `SELECT kind, status, notes, contact_id, subtotal::text, tax_total::text, total::text, issue_date, due_date
+			FROM documents WHERE id=$1 AND tenant_id=$2 FOR UPDATE`, id, p.TenantID).Scan(&d.kind, &d.status, &d.notes, &d.contactID,
+			&d.subtotal, &d.tax, &d.total, &d.issue, &d.due)
+		if err != nil {
+			return err
+		}
+		var exists bool
+		if err := tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM einvoices WHERE document_id=$1)`, id).Scan(&exists); err != nil || exists {
+			return err
+		}
+		if err := checkEmittable(d.kind, d.status); err != nil {
+			return err
+		}
+		prof, err := h.loadProfile(r.Context(), tx, p.TenantID)
+		if err != nil {
+			return err
+		}
+		if prof == nil {
+			return httpx.Errf(http.StatusConflict, "completa los datos fiscales de la empresa antes de emitir facturas electrónicas")
+		}
+
+		// La resolución activa se bloquea: dos facturas simultáneas nunca
+		// reciben el mismo número, y la numeración no deja huecos.
+		var res BillingResolution
+		var from, to time.Time
+		var sealed []byte
+		var resID string
+		err = tx.QueryRow(r.Context(), `SELECT id, resolution_number, prefix, from_number, to_number, next_number, valid_from, valid_to, technical_key
+			FROM billing_resolutions WHERE tenant_id=$1 AND active FOR UPDATE`, p.TenantID).Scan(&resID, &res.ResolutionNumber, &res.Prefix,
+			&res.FromNumber, &res.ToNumber, &res.NextNumber, &from, &to, &sealed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return httpx.Errf(http.StatusConflict, "registra una resolución de numeración de la DIAN antes de emitir facturas electrónicas")
+		}
+		if err != nil {
+			return err
+		}
+		now := h.Now()
+		if err := checkUsable(resolutionState(now.In(colombia), res.FromNumber, res.ToNumber, res.NextNumber, from, to)); err != nil {
+			return err
+		}
+		key, err := h.box.Open(sealed, techKeyAAD(p.TenantID))
+		if err != nil {
+			// Pasa si cambió DATA_ENCRYPTION_KEY: la clave guardada ya no se puede leer.
+			h.Log.Warn("technical key unreadable", "resolution", resID, "err", err)
+			return httpx.Errf(http.StatusConflict, "no se pudo leer la clave técnica de la resolución; regístrala de nuevo")
+		}
+
+		var c struct{ kind, name, taxID, email, phone, city, address string }
+		if err := tx.QueryRow(r.Context(), `SELECT kind, name, tax_id, email, phone, city, address FROM contacts WHERE id=$1 AND tenant_id=$2`,
+			d.contactID, p.TenantID).Scan(&c.kind, &c.name, &c.taxID, &c.email, &c.phone, &c.city, &c.address); err != nil {
+			return err
+		}
+		buyer, err := ParseTaxID(c.taxID, c.kind == "company")
+		if err != nil {
+			return err
+		}
+
+		rows, err := tx.Query(r.Context(), `SELECT l.description, COALESCE(pr.sku,''), l.qty::text, l.unit_price::text, l.discount_pct::text,
+			round(l.qty * l.unit_price, 2)::text, l.line_subtotal::text, l.tax_rate::text, l.line_tax::text
+			FROM document_lines l LEFT JOIN products pr ON pr.id=l.product_id WHERE l.document_id=$1 ORDER BY l.position`, id)
+		if err != nil {
+			return err
+		}
+		lines, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Line, error) {
+			var l Line
+			err := row.Scan(&l.Description, &l.SKU, &l.Qty, &l.UnitPrice, &l.DiscountPct, &l.Gross, &l.Subtotal, &l.TaxRate, &l.Tax)
+			return l, err
+		})
+		if err != nil {
+			return err
+		}
+
+		number := res.Prefix + strconv.FormatInt(res.NextNumber, 10)
+		cufe := Cufe(CufeInput{Number: number, IssuedAt: now, Subtotal: d.subtotal, IVA: d.tax, Total: d.total,
+			IssuerNIT: prof.NIT, BuyerID: buyer.Number, TechKey: string(key), Environment: prof.Environment})
+		local := now.In(colombia)
+		inv := Invoice{
+			Number: number, CUFE: cufe, IssuedAt: local.Format(time.DateOnly), IssuedTime: local.Format("15:04:05-07:00"),
+			Environment: prof.Environment, Notes: d.notes, Lines: lines, Subtotal: d.subtotal, TaxTotal: d.tax, Total: d.total,
+			QR: QRURL(prof.Environment, cufe),
+			Resolution: Resolution{Number: res.ResolutionNumber, Prefix: res.Prefix, From: res.FromNumber, To: res.ToNumber,
+				ValidFrom: from.Format(time.DateOnly), ValidTo: to.Format(time.DateOnly)},
+			Supplier: Party{Name: prof.LegalName, ID: Identification{Number: prof.NIT, DV: prof.DV, Type: "31"}, PersonType: prof.PersonType,
+				TaxLevelCodes: prof.TaxLevelCodes, TaxScheme: prof.TaxScheme, Address: prof.Address, City: prof.City, CityCode: prof.CityCode,
+				Department: prof.Department, DepartmentCode: prof.DepartmentCode, PostalCode: prof.PostalCode, Phone: prof.Phone, Email: prof.Email},
+			Customer: Party{Name: c.name, ID: buyer, PersonType: personType(c.kind), Address: c.address, City: c.city, Phone: c.phone, Email: c.email},
+		}
+		if d.due != nil && d.due.After(d.issue) {
+			inv.Credit, inv.DueDate = true, d.due.Format(time.DateOnly)
+		}
+		if err := tx.QueryRow(r.Context(), `SELECT currency FROM tenants WHERE id=$1`, p.TenantID).Scan(&inv.Currency); err != nil {
+			return err
+		}
+		doc, err := BuildXML(inv)
+		if err != nil {
+			return err
+		}
+
+		if _, err := tx.Exec(r.Context(), `UPDATE billing_resolutions SET next_number=next_number+1 WHERE id=$1`, resID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(r.Context(), `INSERT INTO einvoices (tenant_id, document_id, resolution_id, number, cufe, environment, issued_at,
+			provider, xml) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, p.TenantID, id, resID, number, cufe, prof.Environment, now,
+			h.provider.Name(), string(doc)); err != nil {
+			return err
+		}
+		h.Audit(r.Context(), tx, p, "emit", "einvoice", id, map[string]string{"number": number, "environment": prof.Environment})
+		created = true
+		sub = Submission{TenantID: p.TenantID, IssuerNIT: prof.NIT, Number: number, CUFE: cufe, Environment: prof.Environment, XML: doc}
+		return nil
+	})
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	if created {
+		// La transmisión va fuera de la transacción: el número y el CUFE ya
+		// quedaron fijos y un fallo del proveedor se reintenta con /send.
+		h.transmit(r.Context(), p.TenantID, id, sub)
+	}
+	e, err := h.load(r.Context(), h.DB, p.TenantID, id)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	httpx.JSON(w, status, e)
+}
+
+// transmit envía al proveedor y guarda la respuesta. Sin proveedor no hace nada.
+func (h *Handler) transmit(ctx context.Context, tenantID, docID string, sub Submission) {
+	if h.provider.Name() == "none" {
+		return
+	}
+	rec, err := h.provider.Send(ctx, sub)
+	if err != nil || !validReceipt(rec) {
+		h.Log.Warn("einvoice send failed", "provider", h.provider.Name(), "document", docID, "err", err)
+		_, _ = h.DB.Exec(ctx, `UPDATE einvoices SET message=$3, updated_at=now() WHERE document_id=$1 AND tenant_id=$2`,
+			docID, tenantID, "no se pudo transmitir; reintenta el envío")
+		return
+	}
+	_, err = h.DB.Exec(ctx, `UPDATE einvoices SET status=$3, provider_ref=$4, message=$5, updated_at=now() WHERE document_id=$1 AND tenant_id=$2`,
+		docID, tenantID, rec.Status, httpx.Trim(rec.Reference, 200), httpx.Trim(rec.Message, 2000))
+	if err != nil {
+		h.Log.Error("einvoice status update", "document", docID, "err", err)
+	}
+}
+
+// send reintenta la transmisión de una factura generada o rechazada.
+func (h *Handler) send(w http.ResponseWriter, r *http.Request) {
+	p := httpx.Principal(r)
+	id, err := httpx.PathID(r)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	if h.provider.Name() == "none" {
+		h.Fail(w, r, httpx.Errf(http.StatusConflict, "no hay proveedor tecnológico configurado; el XML queda listo para enviarlo"))
+		return
+	}
+	var sub Submission
+	var status, content string
+	err = h.DB.QueryRow(r.Context(), `SELECT e.number, e.cufe, e.environment, e.status, e.xml, pr.nit FROM einvoices e
+		JOIN einvoice_profiles pr ON pr.tenant_id=e.tenant_id WHERE e.document_id=$1 AND e.tenant_id=$2`, id, p.TenantID).
+		Scan(&sub.Number, &sub.CUFE, &sub.Environment, &status, &content, &sub.IssuerNIT)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	if status == StatusAccepted || status == StatusSent {
+		h.Fail(w, r, httpx.Errf(http.StatusConflict, "la factura electrónica ya se transmitió"))
+		return
+	}
+	sub.TenantID, sub.XML = p.TenantID, []byte(content)
+	h.transmit(r.Context(), p.TenantID, id, sub)
+	h.Audit(r.Context(), h.DB, p, "send", "einvoice", id, nil)
+	e, err := h.load(r.Context(), h.DB, p.TenantID, id)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, e)
+}
+
+func personType(contactKind string) int {
+	if contactKind == "company" {
+		return 1
+	}
+	return 2
+}

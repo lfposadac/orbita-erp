@@ -17,6 +17,7 @@ import (
 	"orbita/internal/llm"
 	"orbita/internal/modules/assistant"
 	"orbita/internal/modules/crm"
+	"orbita/internal/modules/einvoicing"
 	"orbita/internal/modules/identity"
 	"orbita/internal/modules/inventory"
 	"orbita/internal/modules/purchases"
@@ -49,6 +50,14 @@ type Server struct {
 	box      *secretbox.Box
 	log      *slog.Logger
 	metrics  *metrics.Metrics // opcional
+	einvoice einvoicing.Provider
+}
+
+// WithEInvoiceProvider reemplaza el proveedor de facturación electrónica
+// elegido por EINVOICE_PROVIDER (las pruebas usan uno falso).
+func (s *Server) WithEInvoiceProvider(p einvoicing.Provider) *Server {
+	s.einvoice = p
+	return s
 }
 
 // WithMetrics activa las métricas de Prometheus (peticiones y asistente).
@@ -67,7 +76,12 @@ func New(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) *Server {
 		// config.Validate ya exige la clave: llegar aquí es un error de programación.
 		panic(err)
 	}
-	return &Server{cfg: cfg, db: pool, tokens: auth.NewTokens(cfg.JWTSecret, cfg.AccessTTL), sessions: sessions, box: box, log: log}
+	provider, err := einvoicing.NewProvider(cfg.EInvoiceProvider)
+	if err != nil {
+		panic(err) // config.Validate ya lo rechaza
+	}
+	return &Server{cfg: cfg, db: pool, tokens: auth.NewTokens(cfg.JWTSecret, cfg.AccessTTL), sessions: sessions, box: box, log: log,
+		einvoice: provider}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -97,6 +111,7 @@ func (s *Server) Handler() http.Handler {
 		inventory.New(base),
 		sales.New(base),
 		purchases.New(base),
+		einvoicing.New(base, s.box, s.einvoice),
 		rep,
 		ai,
 	}
