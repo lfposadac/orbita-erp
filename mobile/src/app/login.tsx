@@ -28,7 +28,13 @@ export default function Login() {
 
   // El plan gratis del servidor duerme sin tráfico: se despierta en cuanto se abre la app.
   useEffect(() => {
-    api.wake().then(() => setServer('up')).catch(() => setServer('down'))
+    api
+      .wake()
+      .then(() => {
+        setServer('up')
+        void api.demoOpened() // conteo anónimo de aperturas; fuera de la demo, 404 sin efecto
+      })
+      .catch(() => setServer('down'))
   }, [])
 
   if (ready && me) return <Redirect href="/" />

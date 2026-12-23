@@ -64,6 +64,18 @@ paths:
               schema: { $ref: "#/components/schemas/DemoStats" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /demo/visit:
+    post:
+      tags: [sistema]
+      operationId: demoVisit
+      security: []
+      description: |
+        Solo con DEMO_MODE. La pantalla de inicio de la demo avisa que se abrió; se suma a los
+        totales del día sin cookies ni IP guardada (huella HMAC que se borra al cambiar de día).
+      responses:
+        "204": { description: Contado. }
+        "404": { $ref: "#/components/responses/Error" }
+
   /auth/signup:
     post:
       tags: [auth]
@@ -1484,16 +1496,19 @@ components:
 
     DemoDay:
       type: object
-      required: [day, logins, visitors]
+      required: [day, logins, visitors, opens, open_visitors]
       properties:
         day: { type: string, format: date }
-        logins: { type: integer }
-        visitors: { type: integer }
+        logins: { type: integer, description: Entradas con la cuenta demo. }
+        visitors: { type: integer, description: Personas distintas que entraron. }
+        opens: { type: integer, description: Veces que se abrió la pantalla de inicio. }
+        open_visitors: { type: integer, description: Personas distintas que la abrieron. }
     DemoStats:
       type: object
-      required: [days, logins]
+      required: [days, logins, opens]
       properties:
         days:
           type: array
           items: { $ref: "#/components/schemas/DemoDay" }
         logins: { type: integer }
+        opens: { type: integer }

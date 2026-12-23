@@ -269,6 +269,26 @@ func TestDemoVisitsAreCountedAnonymously(t *testing.T) {
 	if d["logins"] != float64(3) || d["visitors"] != float64(2) {
 		t.Fatalf("3 entradas de 2 personas, obtuve %v", d)
 	}
+	// Aperturas de la pantalla de inicio: se cuentan aparte de las entradas.
+	for _, ip := range []string{"203.0.113.1", "203.0.113.1", "203.0.113.5"} {
+		req := httptest.NewRequest("POST", "/api/demo/visit", nil)
+		req.RemoteAddr = "10.29.114.118:5555"
+		req.Header.Set("True-Client-IP", ip)
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("apertura de la demo: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	stats = e.expect(e.do("GET", "/api/demo/stats", "", nil), 200).obj()
+	d = stats["days"].([]any)[0].(map[string]any)
+	if d["opens"] != float64(3) || d["open_visitors"] != float64(2) || d["logins"] != float64(3) || d["visitors"] != float64(2) {
+		t.Fatalf("3 aperturas de 2 personas sin tocar las entradas, obtuve %v", d)
+	}
+	if stats["opens"] != float64(3) {
+		t.Fatalf("total de aperturas: %v", stats["opens"])
+	}
+
 	var raw int
 	_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM demo_visitors WHERE position('203.0.113'::bytea in visitor) > 0`).Scan(&raw)
 	if raw != 0 {
@@ -279,4 +299,5 @@ func TestDemoVisitsAreCountedAnonymously(t *testing.T) {
 func TestDemoStatsOnlyInDemoMode(t *testing.T) {
 	e := setup(t)
 	e.expect(e.do("GET", "/api/demo/stats", "", nil), 404)
+	e.expect(e.do("POST", "/api/demo/visit", "", nil), 404)
 }
