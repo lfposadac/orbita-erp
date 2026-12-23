@@ -65,6 +65,8 @@ Guía de testify del proyecto: skill `golang-stretchr-testify` (`.claude/skills/
 
 Para ver los logs del servidor durante las pruebas: `TEST_VERBOSE_LOG=1 make test`.
 
+Las pruebas de integración del servidor tardan varios minutos con `-race`: cada registro e inicio de sesión hashea con bcrypt costo 12, mucho más lento bajo el detector de carreras. Por eso `make test` y el CI usan `-timeout 20m` en vez de los 10 minutos por defecto de Go.
+
 ### Web, app y cliente de la API
 
 ```bash
@@ -79,6 +81,11 @@ make up && docker compose run --rm api /seed && make e2e   # Playwright contra e
 | `frontend/src/lib/api.test.ts` | La web no envía cookies ni `Referer` y pide los errores en el idioma de la interfaz |
 | `frontend/src/i18n/i18n.test.ts`, `mobile/src/i18n/i18n.test.ts` | Idioma inicial (navegador o dispositivo, elección guardada), traducción con respaldo en español, variables, plurales, avisos de cambio y que cada traducción conserve las variables del original |
 | `frontend/e2e/sales-flow.spec.ts` | En Chromium contra nginx + API + PostgreSQL: cotización → pedido → factura → pago parcial, con totales, saldo y documentos relacionados. Corre en CI (job `e2e`) |
+| `frontend/e2e/purchase-flow.spec.ts` | Orden de compra → enviada → recepción parcial → recepción del resto |
+| `frontend/e2e/einvoice-flow.spec.ts` | Ajustes con la resolución de pruebas, pedido → factura → factura electrónica con CUFE, QR y descarga del XML; la factura ya no se puede anular |
+| `frontend/src/lib/nit.test.ts` | Dígito de verificación del NIT, igual al de la API |
+| `backend/internal/modules/einvoicing/*_test.go` | CUFE contra el ejemplo oficial del anexo, dígito de verificación, documento del adquirente, XML UBL bien formado y consistente, estados de la resolución; `FuzzParseTaxID` |
+| `backend/internal/server/einvoicing_test.go` | Flujo completo, numeración consecutiva y acotada, emisiones simultáneas sin números repetidos ni huecos, aislamiento y roles, eliminar la empresa, y un proveedor falso con `testify/mock` (aceptada, falla, rechazo y reintento) |
 | `*/fuzz_test.go` (`make fuzz`) | Fuzzing de validadores, reglas de negocio y del streaming de IA; los casos que fallen quedan en `testdata/fuzz/` |
 
 ## Calidad

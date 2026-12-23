@@ -159,6 +159,23 @@ Los totales (`subtotal`, `tax_total`, `total`) los calcula PostgreSQL; el client
 | `POST` | `/purchases/{id}/receive` | `{lines: [{line_id, qty}]}`; sin cuerpo recibe todo lo pendiente. Suma stock, registra el movimiento y recalcula el costo promedio ([ADR 0013](adr/0013-compras-y-costo-promedio.md)). `400` si se recibe más de lo pendiente. |
 | `POST` | `/purchases/{id}/cancel` | Solo si no ha llegado nada |
 
+## Facturación electrónica
+
+La parte de Órbita del anexo técnico 1.9 de la DIAN: numeración, CUFE, XML UBL 2.1 y QR. Guía completa en [einvoicing.md](einvoicing.md).
+
+| Método | Ruta | Notas |
+| --- | --- | --- |
+| `GET` | `/einvoicing` | Datos fiscales, proveedor y resoluciones con su estado (quedan pocos números, vence pronto, agotada, vencida). Solo owner y admin |
+| `PUT` | `/einvoicing/profile` | `{nit, dv, legal_name, person_type, tax_level_codes, tax_scheme, address, city, city_code, department, department_code, postal_code, phone, email, environment: test\|production}`. Verifica el dígito de verificación y los códigos DANE |
+| `POST` | `/einvoicing/resolutions` | `{resolution_number, prefix, from_number, to_number, next_number?, valid_from, valid_to, technical_key, active?}`. La clave técnica se cifra y nunca se devuelve; la nueva queda activa salvo `active: false` |
+| `PATCH` | `/einvoicing/resolutions/{id}` | `{active}`. Activar una desactiva la anterior |
+| `POST` | `/documents/{id}/einvoice` | Emite la factura electrónica de una factura: número de la resolución activa, CUFE y XML. `201` la primera vez, `200` si ya existía (mismo número y CUFE). `409` sin datos fiscales, sin resolución usable o si la factura está anulada; `400` si el documento del cliente no es válido |
+| `GET` | `/documents/{id}/einvoice` | Número, CUFE, estado, URL del QR, resolución y emisor (lo que pide la representación gráfica) |
+| `GET` | `/documents/{id}/einvoice/xml` | `{filename, content}` con el XML UBL 2.1 sin firmar |
+| `POST` | `/documents/{id}/einvoice/send` | Reintenta la transmisión con el mismo XML. `409` sin proveedor o si ya se transmitió |
+
+El detalle de una factura (`GET /documents/{id}`) trae `einvoice: {number, cufe, status, environment}` cuando ya es electrónica, y anularla responde `409`: se corrige con una nota crédito.
+
 ## Reportes y asistente
 
 | Método | Ruta | Notas |

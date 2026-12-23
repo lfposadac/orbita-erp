@@ -14,6 +14,7 @@ ERP + CRM multiempresa para pymes. Backend Go 1.26 + PostgreSQL 16; frontend Rea
 | `backend/internal/modules/<m>/` | Un paquete por módulo: `module.go` (Handler + Routes) y `handler.go` |
 | `backend/internal/server/` | Router, autenticación, `writeGuard`, montaje de módulos; pruebas de integración |
 | `backend/internal/llm/` | Cliente Chat Completions compatible con OpenAI |
+| `backend/internal/modules/einvoicing/` | Facturación electrónica DIAN: CUFE (`dian.go`), XML UBL 2.1 (`ubl.go`), reglas, interfaz `Provider`. Lee `docs/einvoicing.md` antes de tocarlo |
 | `backend/internal/platform/metrics/` | Métricas de Prometheus (`METRICS_ADDR`): HTTP, pool y asistente, con etiquetas de cardinalidad fija |
 | `backend/cmd/api`, `backend/cmd/seed` | Servidor y datos demo |
 | `frontend/src/features/<dominio>/` | Pantallas |
@@ -60,6 +61,7 @@ make api-types            # regenera los tipos desde docs/openapi.yaml
 13. **Accesibilidad:** contraste AA (texto 4,5:1, bordes de controles 3:1), todo operable con teclado, imágenes con `alt`, sin depender solo del arrastre o del color.
 14. **Seguridad:** un control nuevo o cambiado actualiza `docs/compliance/statement-of-applicability.md`.
 15. **Contrato:** una ruta nueva o un cambio de respuesta se refleja en `docs/openapi.yaml` y se regeneran los tipos (`make api-types`). Los tipos de la API no se escriben a mano.
+16. **Factura electrónica:** número y CUFE se asignan una sola vez, bajo bloqueo de la resolución; una factura electrónica no se anula (nota crédito). El CUFE se prueba contra el ejemplo oficial del anexo: no cambies su formato sin ese ejemplo en verde.
 
 ## Skills
 

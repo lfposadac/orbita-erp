@@ -6,7 +6,7 @@
 [![Go](https://img.shields.io/github/go-mod/go-version/lfposadac/orbita-erp?filename=backend%2Fgo.mod)](backend/go.mod)
 [![Demo](https://img.shields.io/badge/demo-en%20vivo-7c3aed)](https://lfposadac.github.io/orbita-erp/)
 
-> **In English:** Órbita is a multi-tenant ERP + CRM for small businesses: a modular Go monolith on PostgreSQL, a React/TypeScript web app and an Expo (React Native) app sharing a client generated from an OpenAPI contract, plus a provider-agnostic AI assistant with read-only, tenant-scoped tools and streamed answers. It ships with integration, unit, contract and Playwright end-to-end tests, SAST and dependency scanning in CI, MFA, and SOC 2 / ISO 27001-oriented controls. **[Live demo](https://lfposadac.github.io/orbita-erp/)** (demo@orbita.dev / demo-orbita-2026) · UI in English or Spanish, following your browser.
+> **In English:** Órbita is a multi-tenant ERP + CRM for small businesses: a modular Go monolith on PostgreSQL, a React/TypeScript web app and an Expo (React Native) app sharing a client generated from an OpenAPI contract, plus a provider-agnostic AI assistant with read-only, tenant-scoped tools and streamed answers, purchasing with weighted average cost, and Colombian DIAN e-invoicing preparation (numbering resolutions, SHA-384 CUFE checked against the official example, UBL 2.1 XML and QR; signing and submission go through a pluggable authorized provider). It ships with integration, unit, contract and Playwright end-to-end tests, SAST and dependency scanning in CI, MFA, and SOC 2 / ISO 27001-oriented controls. **[Live demo](https://lfposadac.github.io/orbita-erp/)** (demo@orbita.dev / demo-orbita-2026) · UI in English or Spanish, following your browser.
 
 Órbita reúne en una sola aplicación lo que una pyme comercial necesita para vender: clientes, pipeline, cotizaciones, pedidos, facturas, cartera e inventario. Además trae un asistente de IA que responde preguntas sobre el negocio con los datos reales de la empresa, **con el modelo que tú elijas**: local y gratuito con Ollama, o cualquier proveedor compatible con la API de OpenAI.
 
@@ -35,6 +35,7 @@ Ambas usan la API Go real en Render. Entra con **demo@orbita.dev** / **demo-orbi
 | --- | --- |
 | **CRM** | Contactos (empresas y personas), pipeline kanban con arrastrar y soltar, probabilidad por etapa, actividades (llamadas, reuniones, tareas, notas) |
 | **Ventas** | Cotización → pedido → factura sin volver a digitar, numeración consecutiva por empresa, descuentos e IVA por línea, pagos parciales, cartera vencida, impresión/PDF |
+| **Facturación electrónica DIAN** | Resoluciones de numeración con alertas, CUFE (SHA-384), XML UBL 2.1 del anexo 1.9, código QR y representación gráfica; la firma y el envío van por un proveedor tecnológico conectable |
 | **Compras** | Órdenes de compra a proveedores, recepción parcial o total que suma inventario y recalcula el costo promedio ponderado |
 | **Inventario** | Catálogo con costo y margen, stock que se descuenta al confirmar pedidos, ajustes con motivo, kardex de movimientos, alertas de stock mínimo |
 | **Análisis** | Tablero con ventas por mes, cartera, pipeline ponderado, tasa de cierre, productos más vendidos |
@@ -42,7 +43,7 @@ Ambas usan la API Go real en Render. Entra con **demo@orbita.dev** / **demo-orbi
 | **Administración** | Usuarios con roles (dueño, admin, ventas, solo lectura), configuración de moneda e IVA, registro de auditoría |
 | **Seguridad y privacidad** | Verificación en dos pasos (TOTP), política de contraseñas, bitácora inmutable, consentimientos versionados, exportar y eliminar datos, sin cookies ni rastreadores |
 
-> Las facturas de Órbita son documentos comerciales internos: **no es un sistema de facturación electrónica DIAN** (está en el [roadmap](docs/roadmap.md)).
+> Órbita **prepara** la factura electrónica (número, CUFE, XML y QR), pero la firma y la transmisión a la DIAN las hace un proveedor tecnológico autorizado, que todavía no está conectado: **sin él, las facturas no tienen validez fiscal**. Detalle en [docs/einvoicing.md](docs/einvoicing.md).
 
 <table>
   <tr>
@@ -120,12 +121,14 @@ flowchart LR
   N --> API
   subgraph API[API Go: monolito modular]
     direction TB
-    S[server: router, auth, roles] --> M1[identity] & M2[crm] & M3[inventory] & M4[sales] & M5[reports] & M6[assistant]
+    S[server: router, auth, roles] --> M1[identity] & M2[crm] & M3[inventory] & M4[sales] & M7[purchases] & M8[einvoicing] & M5[reports] & M6[assistant]
     M4 --> M3
+    M7 --> M3
     M6 --> M5
   end
   API --> P[(PostgreSQL)]
   M6 -.->|API compatible OpenAI| L[Ollama / OpenAI / Groq / ...]
+  M8 -.->|interfaz Provider| D[Proveedor tecnológico DIAN]
 ```
 
 Monolito modular: cada módulo de negocio es un paquete Go con sus rutas, validaciones y consultas; la plataforma compartida (`internal/platform`) resuelve auth, base de datos, errores y aislamiento entre empresas. Detalle completo en [docs/architecture.md](docs/architecture.md) y las decisiones en [docs/adr/](docs/adr/).
@@ -137,11 +140,12 @@ Cada cambio pasa por el CI antes de llegar a `main`:
 | Capa | Qué se prueba |
 | --- | --- |
 | **Reglas de negocio (Go)** | Tablas de casos para el ciclo cotización → pedido → factura, pagos, validaciones e inventario, sin base de datos |
-| **Integración (Go + PostgreSQL real)** | Cada endpoint, aislamiento entre empresas, IDOR, concurrencia de inventario, con `-race` |
+| **Integración (Go + PostgreSQL real)** | Cada endpoint, aislamiento entre empresas, IDOR, concurrencia de inventario y de numeración DIAN, con `-race` |
+| **Facturación electrónica** | CUFE contra el ejemplo oficial del anexo, dígito de verificación, XML bien formado y proveedor falso con `testify/mock` |
 | **Contrato** | `docs/openapi.yaml` contra el router de Go; los tipos de la web y la app se generan desde ahí |
 | **Asistente de IA** | Modelo falso que intenta saltar a otra empresa o borrar datos: las herramientas solo ven la empresa de la sesión |
 | **Clientes (Vitest)** | Renovación de tokens con una sola petición en vuelo, sesión, idiomas |
-| **Punta a punta (Playwright)** | El flujo de venta completo en Chromium contra `docker compose` |
+| **Punta a punta (Playwright)** | Venta, compra y factura electrónica completas en Chromium contra `docker compose` |
 | **Seguridad** | gosec, govulncheck, CodeQL, npm audit, gitleaks y SBOM CycloneDX |
 
 ## Seguridad
@@ -165,6 +169,7 @@ Modelo de amenazas (STRIDE), controles y limitaciones conocidas: [docs/security.
 | [Arquitectura](docs/architecture.md) | Módulos, flujo de una petición, principios SOLID aplicados, i18n, modelo de datos, multiempresa |
 | [Frontend](docs/frontend.md) | Patrones de React, sistema de diseño, seguridad en el cliente, accesibilidad, skills usados |
 | [API](docs/api.md) | Referencia de endpoints con ejemplos |
+| [Facturación electrónica](docs/einvoicing.md) | Qué hace Órbita y qué el proveedor, CUFE, XML, QR, cómo configurar y cómo conectar un proveedor |
 | [Asistente de IA](docs/ai-assistant.md) | Cómo funciona, proveedores, cómo agregar herramientas |
 | [Seguridad](docs/security.md) | STRIDE, controles, limitaciones y hoja de ruta |
 | [Despliegue](docs/deployment.md) | Docker, Render + GitHub Pages, variables de entorno, TLS, respaldos |
@@ -173,7 +178,7 @@ Modelo de amenazas (STRIDE), controles y limitaciones conocidas: [docs/security.
 | [Desarrollo](docs/development.md) | Entorno local, pruebas, convenciones, cómo agregar un módulo |
 | [Decisiones (ADR)](docs/adr/) | Por qué se eligió cada pieza importante |
 | [Skills para agentes](docs/skills.md) | Skills de IA instaladas en el repo y cómo usarlas |
-| [Roadmap](docs/roadmap.md) | Lo que sigue: facturación electrónica DIAN, compras, multi-bodega… |
+| [Roadmap](docs/roadmap.md) | Lo que sigue: proveedor tecnológico DIAN y notas crédito, envío por correo, multi-bodega… |
 
 ## Trabajar con agentes de IA
 

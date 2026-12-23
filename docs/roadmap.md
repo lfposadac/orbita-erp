@@ -4,7 +4,7 @@ Lo que existe hoy es un núcleo comercial completo. Lo siguiente está ordenado 
 
 ## Próximo
 
-- **Facturación electrónica DIAN** a través de un proveedor tecnológico autorizado (integración por API, CUFE y representación gráfica). Es requisito legal para vender en Colombia y el principal diferenciador comercial.
+- **Facturación electrónica DIAN, segunda parte.** Lo de Órbita ya está (resoluciones, CUFE, XML UBL 2.1, QR y representación gráfica; [guía](einvoicing.md)). Falta conectar un proveedor tecnológico autorizado, mover la transmisión a una cola, notas crédito y débito, envío al adquirente (`AttachedDocument`) y eventos RADIAN. Es requisito legal para vender en Colombia y el principal diferenciador comercial.
 - **Envío de cotizaciones y facturas por correo** con PDF adjunto y enlace público firmado para aceptar la cotización.
 - **Seguridad de sesión:** ya hay access token corto y refresh token rotativo con revocación ([ADR 0008](adr/0008-access-y-refresh-tokens.md)) y verificación en dos pasos, que la empresa puede exigir a dueños y administradores ([ADR 0010](adr/0010-mfa-totp.md)). Falta: refresh token en cookie `HttpOnly` cuando web y API compartan dominio, y llaves de acceso (WebAuthn/passkeys) como segundo factor.
 - **Escalar más allá de 500 personas:** límites compartidos en Redis y réplica de lectura para reportes ([scaling.md](scaling.md#pendientes-para-escalar-más)).

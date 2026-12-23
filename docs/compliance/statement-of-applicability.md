@@ -46,7 +46,7 @@ Las rutas de pruebas son relativas a `backend/internal/server/` salvo que se ind
 | 5.28 Recolección de evidencias | Implementado | Bitácora de solo inserción con IP y navegador (trigger `audit_log_guard`, `TestSecurityEventsAreLoggedAndAuditIsAppendOnly`) |
 | 5.29 Seguridad durante interrupciones | Plantilla | [policies/backup-recovery.md](policies/backup-recovery.md) |
 | 5.30 Preparación TIC para la continuidad | Parcial | Respaldo cifrado y prueba de restauración (`scripts/backup/`, probados). RPO y RTO definidos en la política; faltan simulacros periódicos |
-| 5.31 Requisitos legales y contractuales | Implementado | Ley 1581 de 2012, Decreto 1074 de 2015, Ley 1480 de 2011, RGPD: [auditoría legal](legal-privacy-audit.md) |
+| 5.31 Requisitos legales y contractuales | Implementado | Ley 1581 de 2012, Decreto 1074 de 2015, Ley 1480 de 2011, RGPD: [auditoría legal](legal-privacy-audit.md). Facturación electrónica según el anexo técnico 1.9 de la DIAN (Resolución 000165 de 2023): CUFE probado contra el ejemplo oficial; firma y transmisión pendientes de proveedor ([guía](../einvoicing.md)) |
 | 5.32 Propiedad intelectual | Implementado | Términos, sección 9; licencias de dependencias en el SBOM; revisión de dependencias en PR |
 | 5.33 Protección de registros | Implementado | Bitácora inmutable; retención configurable (`AUDIT_RETENTION_DAYS`); purga solo por la vía controlada (`TestAuditRetentionPurgesOnlyOldEvents`) |
 | 5.34 Privacidad y protección de datos personales | Implementado | Consentimiento expreso versionado, exportar datos, eliminar usuario y empresa, minimización en la bitácora (`privacy_test.go`) |
@@ -115,7 +115,7 @@ Las rutas de pruebas son relativas a `backend/internal/server/` salvo que se ind
 | 8.21 Seguridad de los servicios de red | Implementado | TLS en Render y GitHub Pages; HSTS cuando la petición llega por TLS; SCRAM-SHA-256 en PostgreSQL |
 | 8.22 Segregación de redes | Implementado | Red interna de Docker: web → api → db; aislamiento lógico por empresa |
 | 8.23 Filtrado web | No aplica | Servicio sin navegación de usuarios hacia internet. El asistente solo llama al proveedor configurado (`AI_BASE_URL`, validado en producción) |
-| 8.24 Uso de criptografía | Implementado | AES-256-GCM con datos asociados para secretos (`platform/secretbox`); bcrypt; SHA-256 para tokens; JWT HS256 con secreto de 32+ bytes; claves separadas para JWT y datos |
+| 8.24 Uso de criptografía | Implementado | AES-256-GCM con datos asociados para secretos (`platform/secretbox`): secretos MFA y claves técnicas de las resoluciones DIAN, que nunca salen por la API ni en la exportación; bcrypt; SHA-256 para tokens; JWT HS256 con secreto de 32+ bytes; claves separadas para JWT y datos |
 | 8.25 Ciclo de vida de desarrollo seguro | Implementado | CI con pruebas, SAST, SCA, secretos y SBOM; ADR; skills de seguridad |
 | 8.26 Requisitos de seguridad de aplicaciones | Implementado | Reglas fijas en `AGENTS.md` (multiempresa, IDOR, dinero, errores, asistente) |
 | 8.27 Arquitectura e ingeniería seguras | Implementado | Monolito modular, defensa en profundidad, mínimo privilegio, fallo cerrado (`docs/architecture.md`, `docs/security.md`) |

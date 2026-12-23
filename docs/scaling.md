@@ -148,5 +148,5 @@ En orden de cuándo hacen falta:
 
 1. **(500+) Límites compartidos:** mover `httpx.RateLimiter` (IP, cuenta, asistente) a Redis detrás de la misma interfaz. Es un cambio localizado gracias a que los consumidores dependen de `Allow`/`Count`.
 2. **(1.000) Réplica de lectura:** un segundo pool en `server.New` para el módulo `reports` y las herramientas del asistente.
-3. **(1.000+) Trabajos en segundo plano:** cuando existan PDF por correo o facturación electrónica DIAN, una cola (PostgreSQL con `SKIP LOCKED` o Redis) para no hacerlos dentro de la petición.
+3. **(1.000+) Trabajos en segundo plano:** para los PDF por correo y la transmisión de facturas electrónicas, una cola (PostgreSQL con `SKIP LOCKED` o Redis) para no hacerlos dentro de la petición. Hoy generar la factura electrónica (número, CUFE y XML) es rápido y transaccional; la transmisión, cuando haya proveedor, es lo que debe ir a la cola ([guía](einvoicing.md#conectar-un-proveedor)).
 4. **(Mucho volumen por empresa) Particionar** `documents` y `audit_log` por fecha cuando superen decenas de millones de filas.

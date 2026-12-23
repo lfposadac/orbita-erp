@@ -20,5 +20,7 @@ Metodología (ISO/IEC 27005, simplificada): **probabilidad** (1 rara – 5 casi 
 | R14 | Indisponibilidad de la demo gratuita | 4 | 1 | 4 | Aviso al despertar; datos ficticios | 4 | Aceptar (sin SLA, declarado en los términos) |
 | R15 | Datos sensibles escritos en campos libres (notas) | 3 | 3 | 9 | 5.34: aviso en la política; bitácora sin contenido de notas | 6 | Aceptar. Formar a las empresas usuarias |
 | R16 | Barreras de accesibilidad que excluyan usuarios | 3 | 2 | 6 | Contraste AA, teclado, alternativas al arrastre, etiquetas | 2 | Aceptar. Revisión con lector de pantalla real (pendiente) |
+| R17 | Facturas electrónicas con número repetido, CUFE errado o anuladas después de emitidas | 2 | 4 | 8 | 5.31, 8.28: numeración bajo bloqueo y en transacción (prueba concurrente), CUFE probado contra el ejemplo del anexo, factura electrónica no anulable, emisión idempotente | 2 | Aceptar. Validación final la hace la DIAN a través del proveedor |
+| R18 | Pérdida o cambio de `DATA_ENCRYPTION_KEY` | 2 | 4 | 8 | 8.24, 8.13: la clave se respalda aparte de la base; sin ella no se leen secretos MFA ni claves técnicas DIAN (la emisión responde 409 y pide registrar de nuevo la resolución) | 4 | Mitigar. Guardar la clave en el gestor de secretos con su respaldo (Org.) |
 
 Revisión: cada vez que cambie un control o aparezca una amenaza nueva, y al menos una vez al año.
