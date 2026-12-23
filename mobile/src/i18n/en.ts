@@ -216,4 +216,13 @@ export const en: Record<string, string> = {
   "Reembolsos": "Refunds",
   "Cookies": "Cookies",
   "Documentos legales": "Legal documents",
+  // Facturación electrónica
+  "Generada, sin transmitir": "Generated, not transmitted",
+  "Enviada a la DIAN": "Sent to the DIAN",
+  "Validada por la DIAN": "Validated by the DIAN",
+  "Rechazada por la DIAN": "Rejected by the DIAN",
+  "Factura electrónica": "Electronic invoice",
+  "Ambiente de pruebas: sin validez fiscal": "Test environment: no tax validity",
+  "CUFE": "CUFE",
+  "Emitir factura electrónica": "Issue electronic invoice",
 }

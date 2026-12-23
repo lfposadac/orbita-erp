@@ -23,7 +23,8 @@ export default function DocumentoDetalle() {
       qc.invalidateQueries({ queryKey: ['documents'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
       setAmount('')
-      if (res.id !== id) router.replace({ pathname: '/documento/[id]', params: { id: res.id } })
+      // La factura electrónica responde otro objeto, sin id: no cambia de pantalla.
+      if (res.id && res.id !== id) router.replace({ pathname: '/documento/[id]', params: { id: res.id } })
     },
   })
 
@@ -34,6 +35,10 @@ export default function DocumentoDetalle() {
   const canConvertQuote = d.kind === 'quote' && ['draft', 'sent', 'accepted'].includes(d.status)
   const canInvoice = d.kind === 'order' && ['confirmed', 'delivered'].includes(d.status)
   const canPay = d.kind === 'invoice' && ['issued', 'partial'].includes(d.status)
+  const canEmit = d.kind === 'invoice' && !d.einvoice && ['issued', 'partial', 'paid'].includes(d.status)
+  const einvoiceStatus: Record<string, string> = {
+    generated: t('Generada, sin transmitir'), sent: t('Enviada a la DIAN'), accepted: t('Validada por la DIAN'), rejected: t('Rechazada por la DIAN'),
+  }
 
   return (
     <Screen>
@@ -72,11 +77,24 @@ export default function DocumentoDetalle() {
         </View>
       </Card>
 
-      {canWrite && (canConvertQuote || canInvoice || canPay) && (
+      {d.einvoice && (
+        <Card title={t('Factura electrónica')}>
+          <View style={{ padding: space.l, gap: 6 }}>
+            <Text style={s.h2}>{d.einvoice.number}</Text>
+            <Text style={s.body}>{einvoiceStatus[d.einvoice.status] ?? d.einvoice.status}</Text>
+            {d.einvoice.environment === 'test' && <Text style={s.muted}>{t('Ambiente de pruebas: sin validez fiscal')}</Text>}
+            <Text style={s.muted}>{t('CUFE')}</Text>
+            <Text style={[s.body, { fontFamily: 'monospace', fontSize: 12 }]} selectable>{d.einvoice.cufe}</Text>
+          </View>
+        </Card>
+      )}
+
+      {canWrite && (canConvertQuote || canInvoice || canPay || canEmit) && (
         <Card title={t('Acciones')}>
           <View style={{ padding: space.l, gap: space.m }}>
             <ErrorText error={act.error} />
             {canConvertQuote && <Button kind="primary" label={t('Convertir en pedido (descuenta inventario)')} busy={busy} onPress={() => act.mutate({ path: 'convert' })} />}
+            {canEmit && <Button label={t('Emitir factura electrónica')} busy={busy} onPress={() => act.mutate({ path: 'einvoice' })} />}
             {canInvoice && <Button kind="primary" label={t('Facturar pedido')} busy={busy} onPress={() => act.mutate({ path: 'convert', body: { due_days: 30 } })} />}
             {canPay && (
               <>
