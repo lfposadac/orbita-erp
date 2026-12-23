@@ -329,7 +329,7 @@ func (h *Handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Company = httpx.Trim(req.Company, 120)
 	req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
-	if req.Company == "" || len(req.Currency) != 3 || req.TaxRate < 0 || req.TaxRate > 100 {
+	if req.Company == "" || len(req.Currency) != 3 || !httpx.InRange(req.TaxRate, 0, 100) {
 		httpx.Error(w, http.StatusBadRequest, "datos de configuración inválidos")
 		return
 	}
