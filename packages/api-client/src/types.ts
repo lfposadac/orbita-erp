@@ -44,6 +44,13 @@ export type SalesDocument = S['SalesDocument']
 export type LineRequest = S['LineRequest']
 export type DocumentRequest = S['DocumentRequest']
 
+export type PurchaseStatus = S['PurchaseStatus']
+export type PurchaseOrder = S['PurchaseOrder']
+export type PurchaseLine = S['PurchaseLine']
+export type PurchaseOrderRequest = S['PurchaseOrderRequest']
+export type PurchaseLineRequest = S['PurchaseLineRequest']
+export type ReceiveRequest = S['ReceiveRequest']
+
 export type MonthSales = S['MonthSales']
 export type StageSummary = S['StageSummary']
 export type Dashboard = S['Dashboard']
