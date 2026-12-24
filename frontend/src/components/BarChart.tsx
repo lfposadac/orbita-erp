@@ -23,14 +23,14 @@ export function SalesBars({ data }: { data: MonthSales[] }) {
     <svg className="bars" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t('Ventas por mes. {summary}', { summary })}>
       <defs>
         <pattern id={gid} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <rect width="6" height="6" fill="#241c30" />
-          <rect width="2.5" height="6" fill="#ec4899" />
+          <rect width="6" height="6" fill="#ede9fe" />
+          <rect width="2.5" height="6" fill="#db2777" />
         </pattern>
       </defs>
       {[0.25, 0.5, 0.75].map((f) => (
-        <line key={f} x1="0" x2={W} y1={top + (H - top - bottom) * f} y2={top + (H - top - bottom) * f} stroke="#211a2c" />
+        <line key={f} x1="0" x2={W} y1={top + (H - top - bottom) * f} y2={top + (H - top - bottom) * f} stroke="#eeebf5" />
       ))}
-      <line x1="0" x2={W} y1={H - bottom} y2={H - bottom} stroke="#2b2238" />
+      <line x1="0" x2={W} y1={H - bottom} y2={H - bottom} stroke="#d9d3e8" />
       {data.map((d, i) => {
         const h = ((H - top - bottom) * d.total) / max
         const x = i * slot + (slot - barW) / 2
@@ -38,7 +38,7 @@ export function SalesBars({ data }: { data: MonthSales[] }) {
         const current = i === data.length - 1
         return (
           <g key={d.month}>
-            <rect x={x} y={y} width={barW} height={Math.max(h, d.total > 0 ? 2 : 0)} fill={current ? `url(#${gid})` : '#8b5cf6'} stroke={current ? '#ec4899' : undefined} strokeWidth={current ? 1 : undefined} />
+            <rect x={x} y={y} width={barW} height={Math.max(h, d.total > 0 ? 2 : 0)} fill={current ? `url(#${gid})` : '#7c3aed'} stroke={current ? '#db2777' : undefined} strokeWidth={current ? 1 : undefined} />
             <text className="value-label" x={x + barW / 2} y={y - 7} textAnchor="middle">
               {d.total > 0 ? moneyShort(d.total) : ''}
             </text>

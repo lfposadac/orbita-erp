@@ -23,9 +23,9 @@ export const IconBack = (p: P) => (<svg {...base} width={16} height={16} aria-hi
 export function Logo({ size = 28 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <rect x="3" y="7" width="22" height="22" fill="#8b5cf6" />
-      <rect x="10" y="14" width="8" height="8" fill="#0b0910" />
-      <rect x="23" y="3" width="6" height="6" fill="#ec4899" />
+      <rect x="3" y="7" width="22" height="22" fill="#7c3aed" />
+      <rect x="10" y="14" width="8" height="8" fill="#ffffff" />
+      <rect x="23" y="3" width="6" height="6" fill="#db2777" />
     </svg>
   )
 }
