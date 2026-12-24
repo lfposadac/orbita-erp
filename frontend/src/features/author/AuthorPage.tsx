@@ -34,7 +34,7 @@ export default function AuthorPage() {
         </div>
         <div>
           <h1>{author.name}</h1>
-          <p style={{ color: '#f9a8d4', fontWeight: 600, marginTop: 6 }}>{author.title}</p>
+          <p className="author-title">{author.title}</p>
           <p className="muted">{author.stack}</p>
           <p className="muted">{author.city}</p>
         </div>

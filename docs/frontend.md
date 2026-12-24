@@ -64,23 +64,26 @@ La app replica la misma separación (`src/i18n`, `src/lib`, `src/components`) co
 
 ## Sistema de diseño
 
-Tema oscuro, colores planos, esquinas rectas. Tokens en `frontend/src/styles.css` (web) y `mobile/src/lib/theme.ts` (app):
+Tema claro para pymes. Órbita la usan dueños, vendedores y contadores durante toda la jornada, como Alegra, Siigo o Bind ERP: fondo claro, tarjetas blancas, el violeta de la marca para la acción y poco ruido. Tokens en `frontend/src/styles.css`. La app (`mobile/src/lib/theme.ts`) conserva por ahora el tema oscuro.
 
 | Token | Valor | Uso |
 | --- | --- | --- |
-| `--bg` | `#0b0910` | fondo |
-| `--bg-sidebar` | `#07060a` | menú, login |
-| `--surface` / `-2` / `-3` | `#141019` / `#1b1524` / `#241c30` | tarjetas, campos, estados hover |
-| `--line` | `#2b2238` | bordes |
-| `--text` / `--muted` | `#f5f2fa` / `#9d93b2` | texto |
-| `--violet` | `#8b5cf6` | barras, bordes y acentos (no como fondo de texto blanco) |
-| `--violet-strong` | `#7c3aed` | fondo de la acción principal (blanco encima: 5,7:1) |
-| `--control-line` | `#76688c` | borde de campos (3,7:1) |
-| `--pink` | `#ec4899` | acento: pestaña activa, foco, mes en curso, avisos |
-| verde / ámbar / rojo | `#34d399` / `#fbbf24` / `#fb7185` | estados de documentos |
+| `--bg` | `#f6f5fb` | fondo |
+| `--surface` / `-2` / `-3` | `#ffffff` / `#f4f2fa` / `#e9e5f4` | tarjetas, encabezados de tabla, estados hover |
+| `--line` / `--line-soft` | `#e2ddee` / `#eeebf5` | bordes y separadores |
+| `--control-line` | `#8b81a3` | borde de campos (3,6:1 sobre blanco) |
+| `--text` / `--text-2` / `--muted` | `#1c1530` / `#3f3656` / `#625a7a` | texto |
+| `--violet` | `#7c3aed` | barras, acentos, página actual |
+| `--violet-strong` | `#6d28d9` | acción principal (blanco encima: 7,1:1) y menú activo |
+| `--violet-soft` | `#efe9fe` | fondo del menú activo, avisos informativos |
+| `--pink` | `#db2777` | foco y mes en curso del gráfico |
+| `--link` / `--link-hover` | `#6d28d9` / `#be185d` | enlaces |
+| verde / ámbar / rojo | `#047857` / `#a14a07` / `#be123c` sobre `-soft` | estados de documentos |
+| `--radius` / `--radius-lg` | `8px` / `12px` | controles / tarjetas y diálogos |
 
-- **Sin degradados ni texto con degradado.** El violeta marca la acción; el rosado, la atención. El mes en curso del gráfico va rayado (no transparente) para que no se lea como una caída.
-- **`border-radius: 0` en todo**, incluidos botones, chips y modales.
+- **Colores planos.** El violeta marca la acción; el rosado, el foco. El mes en curso del gráfico va rayado (no transparente) para que no se lea como una caída. Sombras mínimas (`--shadow`) solo para separar tarjetas del fondo.
+- **Esquinas suaves y jerarquía:** 8 px en botones y campos, 12 px en tarjetas, tablas y diálogos, pastillas en insignias. El menú activo es una pastilla violeta clara.
+- **Contraste verificado.** `src/contrast.test.ts` lee la paleta de `styles.css` y falla si un par de texto baja de 4,5:1 o un borde de control de 3:1.
 - Tipografía: Bricolage Grotesque (titulares y cifras grandes), Geist (interfaz), Geist Mono (números de documento, SKU, paginación). Empaquetadas con `@fontsource`, sin CDN.
 - Foco visible rosado en todos los controles; `prefers-reduced-motion` desactiva animaciones; estilos de impresión para facturas.
 
@@ -123,7 +126,7 @@ Instalados desde [skills.sh](https://skills.sh) en `.claude/skills/` (ver [skill
 
 | Skill | Para qué se usó aquí |
 | --- | --- |
-| `frontend-design` | Dirección visual: tema oscuro plano, jerarquía tipográfica, evitar la estética genérica de plantilla (sin degradados). |
+| `frontend-design` | Dirección visual: tema claro para pymes, jerarquía tipográfica, evitar la estética genérica de plantilla. |
 | `vercel-react-best-practices` | Carga diferida con precarga, consultas en paralelo, `useDeferredValue`, evitar estados derivados en efectos. |
 | `web-design-guidelines` | Revisión de foco visible, estados vacíos, textos de botones, `autocomplete`, contraste y movimiento reducido. |
 | `webapp-testing` | Recorridos con Playwright y capturas en escritorio y móvil, en español e inglés. |

@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar]
 
+### Cambiado
+- **Tema claro para pymes en la web:** fondo claro, tarjetas blancas con esquinas suaves, menú activo en pastilla violeta, insignias redondeadas y sombras mínimas, como los ERP que ya usan las pymes. La paleta la verifica una prueba de contraste (`src/contrast.test.ts`). La app conserva el tema oscuro por ahora.
+
 ### Agregado
 - **Facturación electrónica DIAN, parte de Órbita** (anexo técnico 1.9): datos fiscales del emisor con dígito de verificación y códigos DANE, resoluciones de numeración con la clave técnica cifrada y alertas de agotamiento y vencimiento, número consecutivo bajo bloqueo, CUFE SHA-384 probado contra el ejemplo oficial, XML UBL 2.1 sin firmar, código QR a la consulta de la DIAN y representación gráfica al imprimir. Interfaz `Provider` para conectar un proveedor tecnológico (`EINVOICE_PROVIDER`, hoy `none`). Pestaña en Ajustes, botón en la factura, CUFE en la app, demo en el ambiente de pruebas. Migración `009`, [ADR 0014](docs/adr/0014-facturacion-electronica-dian.md) y [guía](docs/einvoicing.md).
 - **Compras y proveedores:** órdenes de compra (borrador → enviada → recibida parcial o total → anulada) en la web, con recepción por línea que suma inventario, deja el número de la orden en el kardex y recalcula el costo promedio ponderado ([ADR 0013](docs/adr/0013-compras-y-costo-promedio.md)). Migración `008`; la demo trae proveedores y órdenes en cada estado.

@@ -44,8 +44,12 @@ Revisión del 19 de diciembre de 2026 de la web (React) y la app (Expo).
 - Tablas de los documentos legales desplazables con teclado (región con nombre y `tabindex`).
 - El aviso de almacenamiento no bloquea la pantalla ni roba el foco.
 
+## Tema claro (diciembre de 2026)
+
+La web pasó a un tema claro. Los pares de color se recalcularon y ahora los verifica una prueba (`frontend/src/contrast.test.ts`): texto principal 17:1, texto secundario 6,4:1 sobre blanco, blanco sobre el violeta de la acción principal 7,1:1, estados de documentos ≥4,5:1 sobre su fondo, borde de campos 3,6:1 y anillo de foco rosado 4,6:1.
+
 ## Pendiente
 
 - Prueba manual con lectores de pantalla (NVDA, VoiceOver y TalkBack); las herramientas automáticas detectan alrededor de un tercio de los problemas.
-- Modo claro y modo de alto contraste.
+- Tema claro en la app (la web ya lo tiene) y modo de alto contraste.
 - Revisión con zoom al 400 % en todas las pantallas (WCAG 1.4.10).
