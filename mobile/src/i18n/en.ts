@@ -227,4 +227,6 @@ export const en: Record<string, string> = {
   "Emitir factura electrónica": "Issue electronic invoice",
   'Nota crédito': 'Credit note',
   'Acreditada': 'Credited',
+  'Notas crédito': 'Credit notes',
+  'Emitida': 'Issued',
 }

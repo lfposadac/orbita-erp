@@ -75,11 +75,13 @@ export function Badge({ label, color = 'neutral' }: { label: string; color?: key
 
 const statusTone: Record<string, keyof typeof tone> = {
   paid: 'green', accepted: 'green', delivered: 'green', invoiced: 'brand', converted: 'brand', confirmed: 'brand',
-  sent: 'brand', partial: 'pink', issued: 'amber', rejected: 'red', cancelled: 'red', void: 'red',
+  sent: 'brand', partial: 'pink', issued: 'amber', rejected: 'red', cancelled: 'red', void: 'red', credited: 'brand',
 }
 
-export function StatusBadge({ status, overdue }: { status: string; overdue?: boolean }) {
+export function StatusBadge({ status, overdue, kind }: { status: string; overdue?: boolean; kind?: string }) {
   if (overdue) return <Badge label={t('Vencida')} color="red" />
+  // Una nota crédito emitida no está pendiente de nada: ya corrigió su factura.
+  if (kind === 'credit_note') return <Badge label={t('Emitida')} color="brand" />
   return <Badge label={statusLabel(status)} color={statusTone[status] ?? 'neutral'} />
 }
 

@@ -20,6 +20,7 @@ export default function Ventas() {
     quote: [{ value: '', label: t('Todas') }, { value: 'draft', label: t('Borrador') }, { value: 'sent', label: t('Enviadas') }],
     order: [{ value: '', label: t('Todos') }, { value: 'confirmed', label: t('Por facturar') }],
     invoice: [{ value: '', label: t('Todas') }, { value: 'overdue', label: t('Vencidas') }, { value: 'partial', label: t('Pago parcial') }, { value: 'paid', label: t('Pagadas') }],
+    credit_note: [],
   }
   return (
     <Screen refreshing={list.isRefetching} onRefresh={list.refetch}>
@@ -29,9 +30,9 @@ export default function Ventas() {
           setKind(k)
           setStatus('')
         }}
-        options={[{ value: 'quote', label: t('Cotizaciones') }, { value: 'order', label: t('Pedidos') }, { value: 'invoice', label: t('Facturas') }]}
+        options={[{ value: 'quote', label: t('Cotizaciones') }, { value: 'order', label: t('Pedidos') }, { value: 'invoice', label: t('Facturas') }, { value: 'credit_note', label: t('Notas crédito') }]}
       />
-      <Chips value={status} onChange={setStatus} options={statuses[kind]} />
+      {statuses[kind].length > 0 && <Chips value={status} onChange={setStatus} options={statuses[kind]} />}
       <ErrorText error={list.error} />
       {list.isLoading ? (
         <Loading />
@@ -47,7 +48,7 @@ export default function Ventas() {
               right={
                 <View style={{ alignItems: 'flex-end', gap: 4 }}>
                   <Text style={s.money}>{money(d.total)}</Text>
-                  <StatusBadge status={d.status} overdue={d.overdue} />
+                  <StatusBadge status={d.status} overdue={d.overdue} kind={d.kind} />
                 </View>
               }
               onPress={() => router.push({ pathname: '/documento/[id]', params: { id: d.id } })}

@@ -86,7 +86,7 @@ export default function ContactoDetalle() {
               right={
                 <View style={{ alignItems: 'flex-end', gap: 4 }}>
                   <Text style={s.money}>{money(d.total)}</Text>
-                  <StatusBadge status={d.status} overdue={d.overdue} />
+                  <StatusBadge status={d.status} overdue={d.overdue} kind={d.kind} />
                 </View>
               }
               onPress={() => router.push({ pathname: '/documento/[id]', params: { id: d.id } })}

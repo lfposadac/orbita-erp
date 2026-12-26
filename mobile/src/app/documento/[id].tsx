@@ -47,7 +47,7 @@ export default function DocumentoDetalle() {
         <Text style={s.muted}>{docKindLabel(d.kind)}</Text>
         <Text style={s.h1}>{d.number}</Text>
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-          <StatusBadge status={d.status} overdue={d.overdue} />
+          <StatusBadge status={d.status} overdue={d.overdue} kind={d.kind} />
           <Text style={s.muted}>
             {date(d.issue_date)}
             {d.due_date ? `, ${t('vence {date}', { date: date(d.due_date) })}` : ''}
