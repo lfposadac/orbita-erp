@@ -176,6 +176,11 @@ var enMessages = map[string]string{
 	"el asistente tardó demasiado; intenta con una pregunta más concreta":          "the assistant took too long; try a more specific question",
 	"el proveedor de IA no respondió; intenta de nuevo en un momento":              "the AI provider didn't respond; try again in a moment",
 	"el asistente no está configurado (define AI_BASE_URL y AI_MODEL)":             "the assistant is not configured (set AI_BASE_URL and AI_MODEL)",
+	"solo las facturas reciben notas crédito":                                      "only invoices can receive credit notes",
+	"escribe el motivo de la nota crédito (entre 5 y 500 caracteres)":              "write the reason for the credit note (5 to 500 characters)",
+	"no es una línea de esta factura":                                              "it is not a line of this invoice",
+	"está repetida":                                                                "it is repeated",
+	"la factura quedó acreditada por completo con notas crédito":                   "the invoice was fully credited with credit notes",
 }
 
 // Etiquetas de campo que los handlers interpolan en mensajes genéricos.
@@ -229,6 +234,8 @@ var enRules = []rule{
 	{regexp.MustCompile(`^la cantidad recibida debe estar entre 0 y lo pendiente \((.+)\)$`), func(m []string) string {
 		return "the received quantity must be between 0 and what is pending (" + m[1] + ")"
 	}},
+	{regexp.MustCompile(`^la factura (\S+) \((\S+)\) no admite notas crédito$`), func(m []string) string { return "invoice " + m[1] + " (" + m[2] + ") cannot receive credit notes" }},
+	{regexp.MustCompile(`^solo quedan (.+) por acreditar$`), func(m []string) string { return "only " + m[1] + " left to credit" }},
 	{regexp.MustCompile(`^no se puede pasar de (\S+) a (\S+)$`), func(m []string) string { return "cannot change from " + m[1] + " to " + m[2] }},
 	{regexp.MustCompile(`^proveedor de IA no disponible: .+$`), func([]string) string { return "AI provider unavailable" }},
 	{regexp.MustCompile(`^respuesta inválida del proveedor \(HTTP (\d+)\)$`), func(m []string) string { return "invalid response from the AI provider (HTTP " + m[1] + ")" }},

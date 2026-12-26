@@ -28,6 +28,8 @@ type Line struct {
 	Subtotal    float64 `json:"subtotal"`
 	Tax         float64 `json:"tax"`
 	Total       float64 `json:"total"`
+	// CreditedQty es lo ya acreditado de esta línea en notas crédito (solo facturas).
+	CreditedQty float64 `json:"credited_qty"`
 }
 
 type Payment struct {
@@ -46,28 +48,31 @@ type DocRef struct {
 }
 
 type Document struct {
-	ID          string    `json:"id"`
-	Kind        string    `json:"kind"`
-	Number      string    `json:"number"`
-	Status      string    `json:"status"`
-	ContactID   string    `json:"contact_id"`
-	ContactName string    `json:"contact_name"`
-	ContactTax  string    `json:"contact_tax_id"`
-	SourceID    *string   `json:"source_id"`
-	IssueDate   string    `json:"issue_date"`
-	DueDate     *string   `json:"due_date"`
-	Notes       string    `json:"notes"`
-	Subtotal    float64   `json:"subtotal"`
-	TaxTotal    float64   `json:"tax_total"`
-	Total       float64   `json:"total"`
-	PaidTotal   float64   `json:"paid_total"`
-	Balance     float64   `json:"balance"`
-	Overdue     bool      `json:"overdue"`
-	OwnerName   string    `json:"owner_name"`
-	CreatedAt   time.Time `json:"created_at"`
-	Lines       []Line    `json:"lines,omitempty"`
-	Payments    []Payment `json:"payments,omitempty"`
-	Related     []DocRef  `json:"related,omitempty"`
+	ID          string  `json:"id"`
+	Kind        string  `json:"kind"`
+	Number      string  `json:"number"`
+	Status      string  `json:"status"`
+	ContactID   string  `json:"contact_id"`
+	ContactName string  `json:"contact_name"`
+	ContactTax  string  `json:"contact_tax_id"`
+	SourceID    *string `json:"source_id"`
+	IssueDate   string  `json:"issue_date"`
+	DueDate     *string `json:"due_date"`
+	Notes       string  `json:"notes"`
+	Subtotal    float64 `json:"subtotal"`
+	TaxTotal    float64 `json:"tax_total"`
+	Total       float64 `json:"total"`
+	PaidTotal   float64 `json:"paid_total"`
+	// CreditedTotal es la suma de las notas crédito de una factura.
+	CreditedTotal float64 `json:"credited_total"`
+	// Balance es lo que falta por cobrar; negativo es un saldo a favor del cliente.
+	Balance   float64   `json:"balance"`
+	Overdue   bool      `json:"overdue"`
+	OwnerName string    `json:"owner_name"`
+	CreatedAt time.Time `json:"created_at"`
+	Lines     []Line    `json:"lines,omitempty"`
+	Payments  []Payment `json:"payments,omitempty"`
+	Related   []DocRef  `json:"related,omitempty"`
 	// EInvoice es el resumen de la factura electrónica, si ya se generó (módulo einvoicing).
 	EInvoice *EInvoiceRef `json:"einvoice,omitempty"`
 }
@@ -81,7 +86,7 @@ type EInvoiceRef struct {
 
 const docSelect = `SELECT d.id, d.kind, d.number, d.status, d.contact_id, c.name, c.tax_id, d.source_id,
 	to_char(d.issue_date,'YYYY-MM-DD'), to_char(d.due_date,'YYYY-MM-DD'), d.notes,
-	d.subtotal::float8, d.tax_total::float8, d.total::float8, d.paid_total::float8,
+	d.subtotal::float8, d.tax_total::float8, d.total::float8, d.paid_total::float8, d.credited_total::float8,
 	(d.kind='invoice' AND d.status IN ('issued','partial') AND d.due_date < current_date),
 	COALESCE(u.name,''), d.created_at
 	FROM documents d JOIN contacts c ON c.id=d.contact_id LEFT JOIN users u ON u.id=d.owner_id `
@@ -89,8 +94,11 @@ const docSelect = `SELECT d.id, d.kind, d.number, d.status, d.contact_id, c.name
 func scanDoc(row pgx.Row) (Document, error) {
 	var d Document
 	err := row.Scan(&d.ID, &d.Kind, &d.Number, &d.Status, &d.ContactID, &d.ContactName, &d.ContactTax, &d.SourceID,
-		&d.IssueDate, &d.DueDate, &d.Notes, &d.Subtotal, &d.TaxTotal, &d.Total, &d.PaidTotal, &d.Overdue, &d.OwnerName, &d.CreatedAt)
-	d.Balance = balance(d.Total, d.PaidTotal)
+		&d.IssueDate, &d.DueDate, &d.Notes, &d.Subtotal, &d.TaxTotal, &d.Total, &d.PaidTotal, &d.CreditedTotal, &d.Overdue, &d.OwnerName, &d.CreatedAt)
+	d.Balance = balance(d.Total, d.PaidTotal+d.CreditedTotal)
+	if d.Kind == KindCreditNote {
+		d.Balance = 0 // una nota crédito no se cobra
+	}
 	return d, err
 }
 
@@ -133,14 +141,15 @@ func (h *Handler) loadDocument(ctx context.Context, q httpx.Querier, tenantID, i
 		return d, err
 	}
 	rows, err := q.Query(ctx, `SELECT l.id, l.product_id, COALESCE(p.sku,''), l.description, l.qty::float8, l.unit_price::float8,
-		l.discount_pct::float8, l.tax_rate::float8, l.line_subtotal::float8, l.line_tax::float8
+		l.discount_pct::float8, l.tax_rate::float8, l.line_subtotal::float8, l.line_tax::float8,
+		(SELECT COALESCE(sum(c.qty),0)::float8 FROM document_lines c WHERE c.source_line_id=l.id)
 		FROM document_lines l LEFT JOIN products p ON p.id=l.product_id WHERE l.document_id=$1 ORDER BY l.position`, id)
 	if err != nil {
 		return d, err
 	}
 	d.Lines, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Line, error) {
 		var l Line
-		err := row.Scan(&l.ID, &l.ProductID, &l.SKU, &l.Description, &l.Qty, &l.UnitPrice, &l.DiscountPct, &l.TaxRate, &l.Subtotal, &l.Tax)
+		err := row.Scan(&l.ID, &l.ProductID, &l.SKU, &l.Description, &l.Qty, &l.UnitPrice, &l.DiscountPct, &l.TaxRate, &l.Subtotal, &l.Tax, &l.CreditedQty)
 		l.Total = httpx.Round2(l.Subtotal + l.Tax)
 		return l, err
 	})
@@ -604,11 +613,13 @@ func (h *Handler) addPayment(w http.ResponseWriter, r *http.Request) {
 		if err := checkPayable(kind, status); err != nil {
 			return err
 		}
-		var total, paid float64
-		if err := tx.QueryRow(r.Context(), `SELECT total::float8, paid_total::float8 FROM documents WHERE id=$1`, id).Scan(&total, &paid); err != nil {
+		var total, paid, credited float64
+		if err := tx.QueryRow(r.Context(), `SELECT total::float8, paid_total::float8, credited_total::float8 FROM documents WHERE id=$1`, id).
+			Scan(&total, &paid, &credited); err != nil {
 			return err
 		}
-		newStatus, err := applyPayment(total, paid, req.Amount)
+		// Lo acreditado con notas crédito ya no se cobra.
+		newStatus, err := applyPayment(total-credited, paid, req.Amount)
 		if err != nil {
 			return err
 		}
@@ -622,6 +633,102 @@ func (h *Handler) addPayment(w http.ResponseWriter, r *http.Request) {
 		}
 		h.Audit(r.Context(), tx, p, "payment", "invoice", id, map[string]any{"number": number, "amount": req.Amount})
 		doc, err = h.loadDocument(r.Context(), tx, p.TenantID, id)
+		return err
+	})
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, doc)
+}
+
+// createCreditNote corrige una factura con una nota crédito: acredita
+// cantidades de sus líneas (con el mismo precio, descuento e IVA), puede
+// devolver la mercancía al inventario y deja la factura con su nuevo saldo.
+// La factura no cambia; ante la DIAN una factura electrónica solo se corrige así.
+func (h *Handler) createCreditNote(w http.ResponseWriter, r *http.Request) {
+	p := httpx.Principal(r)
+	id, err := httpx.PathID(r)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	var req struct {
+		Reason  string          `json:"reason"`
+		Restock bool            `json:"restock"`
+		Lines   []creditRequest `json:"lines"`
+	}
+	if err := httpx.Decode(r, &req); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	reason, err := checkCreditReason(req.Reason)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	var doc Document
+	err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
+		kind, status, number, err := lockDoc(r.Context(), tx, p.TenantID, id)
+		if err != nil {
+			return err
+		}
+		if err := checkCreditable(kind, status, number); err != nil {
+			return err
+		}
+		// Lo que queda por acreditar de cada línea. La factura está bloqueada,
+		// así que dos notas a la vez no acreditan la misma cantidad.
+		rows, err := tx.Query(r.Context(), `SELECT l.id::text, (l.qty - COALESCE((SELECT sum(c.qty) FROM document_lines c WHERE c.source_line_id=l.id),0))::float8
+			FROM document_lines l WHERE l.document_id=$1`, id)
+		if err != nil {
+			return err
+		}
+		remaining := map[string]float64{}
+		var lineID string
+		var left float64
+		if _, err := pgx.ForEachRow(rows, []any{&lineID, &left}, func() error { remaining[lineID] = left; return nil }); err != nil {
+			return err
+		}
+		if err := checkCreditLines(req.Lines, remaining); err != nil {
+			return err
+		}
+
+		num, err := nextNumber(r.Context(), tx, p.TenantID, KindCreditNote)
+		if err != nil {
+			return err
+		}
+		var ncID string
+		if err := tx.QueryRow(r.Context(), `INSERT INTO documents(tenant_id,kind,number,status,contact_id,source_id,issue_date,notes,owner_id)
+			SELECT tenant_id,$3,$4,$5,contact_id,id,current_date,$6,$7 FROM documents WHERE id=$1 AND tenant_id=$2 RETURNING id`,
+			id, p.TenantID, KindCreditNote, num, StatusIssued, reason, p.UserID).Scan(&ncID); err != nil {
+			return err
+		}
+		for i, l := range req.Lines {
+			if _, err := tx.Exec(r.Context(), `INSERT INTO document_lines(document_id,position,product_id,description,qty,unit_price,discount_pct,tax_rate,source_line_id)
+				SELECT $1,$2,product_id,description,$3,unit_price,discount_pct,tax_rate,id FROM document_lines WHERE id=$4 AND document_id=$5`,
+				ncID, i, l.Qty, l.LineID, id); err != nil {
+				return err
+			}
+		}
+		if err := recalcTotals(r.Context(), tx, ncID); err != nil {
+			return err
+		}
+		if req.Restock {
+			if err := inventory.MoveStock(r.Context(), tx, p, ncID, +1, "nota crédito "+num); err != nil {
+				return err
+			}
+		}
+		var total, paid, credited float64
+		if err := tx.QueryRow(r.Context(), `UPDATE documents SET credited_total=(SELECT COALESCE(sum(total),0) FROM documents
+			WHERE source_id=$1 AND kind='credit_note'), updated_at=now() WHERE id=$1
+			RETURNING total::float8, paid_total::float8, credited_total::float8`, id).Scan(&total, &paid, &credited); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(r.Context(), `UPDATE documents SET status=$2 WHERE id=$1`, id, invoiceStatusAfter(total, paid, credited)); err != nil {
+			return err
+		}
+		h.Audit(r.Context(), tx, p, "create", KindCreditNote, ncID, map[string]any{"number": num, "invoice": number, "restock": req.Restock})
+		doc, err = h.loadDocument(r.Context(), tx, p.TenantID, ncID)
 		return err
 	})
 	if err != nil {

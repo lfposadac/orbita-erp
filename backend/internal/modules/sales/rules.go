@@ -12,6 +12,8 @@ package sales
 import (
 	"fmt"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"orbita/internal/platform/httpx"
 )
@@ -21,6 +23,8 @@ const (
 	KindQuote   = "quote"
 	KindOrder   = "order"
 	KindInvoice = "invoice"
+	// KindCreditNote corrige una factura: devolución, descuento posterior o error.
+	KindCreditNote = "credit_note"
 
 	StatusDraft     = "draft"
 	StatusSent      = "sent"
@@ -35,6 +39,8 @@ const (
 	StatusPartial   = "partial"
 	StatusPaid      = "paid"
 	StatusVoid      = "void"
+	// StatusCredited: la factura quedó acreditada por completo con notas crédito.
+	StatusCredited = "credited"
 )
 
 const (
@@ -49,9 +55,9 @@ const (
 	maxPaymentRefLn = 120
 )
 
-var docPrefix = map[string]string{KindQuote: "COT", KindOrder: "PED", KindInvoice: "FAC"}
+var docPrefix = map[string]string{KindQuote: "COT", KindOrder: "PED", KindInvoice: "FAC", KindCreditNote: "NC"}
 
-// docNumber da el consecutivo visible: COT-00001, PED-00042, FAC-01234.
+// docNumber da el consecutivo visible: COT-00001, PED-00042, FAC-01234, NC-00007.
 func docNumber(kind string, n int) string {
 	return fmt.Sprintf("%s-%05d", docPrefix[kind], n)
 }
@@ -260,4 +266,83 @@ func applyPayment(total, paid, amount float64) (string, error) {
 		return StatusPaid, nil
 	}
 	return StatusPartial, nil
+}
+
+// ---------- notas crédito ----------
+
+const (
+	minCreditReason = 5
+	maxCreditReason = 500
+)
+
+// checkCreditable: se acreditan facturas emitidas, con pago parcial o pagadas.
+// Una anulada no existe y una ya acreditada por completo no tiene nada más que corregir.
+func checkCreditable(kind, status, number string) error {
+	if kind != KindInvoice {
+		return httpx.Errf(http.StatusConflict, "solo las facturas reciben notas crédito")
+	}
+	switch status {
+	case StatusIssued, StatusPartial, StatusPaid:
+		return nil
+	default:
+		return httpx.Errf(http.StatusConflict, fmt.Sprintf("la factura %s (%s) no admite notas crédito", number, status))
+	}
+}
+
+// checkCreditReason: el motivo queda en la nota y es obligatorio.
+func checkCreditReason(reason string) (string, error) {
+	reason = strings.TrimSpace(reason)
+	if n := utf8.RuneCountInString(reason); n < minCreditReason || n > maxCreditReason {
+		return "", httpx.Errf(http.StatusBadRequest, "escribe el motivo de la nota crédito (entre 5 y 500 caracteres)")
+	}
+	return reason, nil
+}
+
+// creditRequest es una línea de la factura y la cantidad que se acredita.
+type creditRequest struct {
+	LineID string  `json:"line_id"`
+	Qty    float64 `json:"qty"`
+}
+
+// checkCreditLines valida lo pedido contra lo que queda por acreditar de cada
+// línea de la factura (lo facturado menos lo ya acreditado en otras notas).
+func checkCreditLines(req []creditRequest, remaining map[string]float64) error {
+	if err := checkLineCount(len(req)); err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(req))
+	for i, l := range req {
+		n := i + 1
+		left, ok := remaining[l.LineID]
+		if !ok {
+			return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: no es una línea de esta factura", n))
+		}
+		if seen[l.LineID] {
+			return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: está repetida", n))
+		}
+		seen[l.LineID] = true
+		if !(l.Qty > 0 && l.Qty <= maxQty) {
+			return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: la cantidad debe ser mayor que cero", n))
+		}
+		if l.Qty > left+paymentEpsilon {
+			return httpx.Errf(http.StatusBadRequest, fmt.Sprintf("línea %d: solo quedan %.2f por acreditar", n, left))
+		}
+	}
+	return nil
+}
+
+// invoiceStatusAfter es el estado de una factura según lo pagado y lo
+// acreditado. Pagos más notas pueden superar el total: la diferencia es un
+// saldo a favor del cliente, que se devuelve o se cruza aparte.
+func invoiceStatusAfter(total, paid, credited float64) string {
+	switch {
+	case credited >= total-paymentEpsilon:
+		return StatusCredited
+	case paid+credited >= total-paymentEpsilon:
+		return StatusPaid
+	case paid+credited > paymentEpsilon:
+		return StatusPartial
+	default:
+		return StatusIssued
+	}
 }

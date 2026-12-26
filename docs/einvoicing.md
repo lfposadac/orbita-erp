@@ -73,7 +73,7 @@ Mientras `EINVOICE_PROVIDER=none` (por defecto), nada sale del servidor y la pan
 
 ## Límites conocidos
 
-- Sin notas crédito ni débito, documento soporte, documento equivalente POS ni eventos RADIAN.
+- La nota crédito comercial existe (`POST /documents/{id}/credit-notes`), pero todavía no se genera como nota crédito electrónica (`CreditNote` UBL 2.1 con su CUDE). Tampoco hay notas débito, documento soporte, documento equivalente POS ni eventos RADIAN.
 - Todo impuesto de línea se trata como IVA; no hay INC, ICA ni retenciones.
 - Unidad de medida fija (`94`, unidad) y medio de pago simplificado (contado en efectivo o crédito).
 - El tipo de documento del adquirente se deduce del contacto (NIT o cédula); no hay cédula de extranjería, pasaporte ni NIT de otro país.

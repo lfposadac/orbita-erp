@@ -17,6 +17,13 @@ import (
 
 const invoiceValid = `d.kind='invoice' AND d.status NOT IN ('void')`
 
+// Las ventas netas restan las notas crédito en su propia fecha: salesDocs las
+// incluye y sgn les da signo negativo.
+const (
+	salesDocs = `((d.kind='invoice' AND d.status <> 'void') OR d.kind='credit_note')`
+	sgn       = `(CASE WHEN d.kind='credit_note' THEN -1 ELSE 1 END)`
+)
+
 type SellerSales struct {
 	Seller   string  `json:"seller"`
 	Invoices int     `json:"invoices"`
@@ -41,15 +48,16 @@ type SalesSummary struct {
 
 func Sales(ctx context.Context, q httpx.Querier, tenantID string, from, to time.Time) (SalesSummary, error) {
 	out := SalesSummary{From: from.Format("2006-01-02"), To: to.Format("2006-01-02")}
-	err := q.QueryRow(ctx, `SELECT count(*), COALESCE(sum(subtotal),0)::float8, COALESCE(sum(total),0)::float8, COALESCE(sum(paid_total),0)::float8
-		FROM documents d WHERE d.tenant_id=$1 AND `+invoiceValid+` AND d.issue_date BETWEEN $2::date AND $3::date`, tenantID, from.Format("2006-01-02"), to.Format("2006-01-02")).
+	err := q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE d.kind='invoice'), COALESCE(sum(`+sgn+`*d.subtotal),0)::float8,
+		COALESCE(sum(`+sgn+`*d.total),0)::float8, COALESCE(sum(d.paid_total),0)::float8
+		FROM documents d WHERE d.tenant_id=$1 AND `+salesDocs+` AND d.issue_date BETWEEN $2::date AND $3::date`, tenantID, from.Format("2006-01-02"), to.Format("2006-01-02")).
 		Scan(&out.Invoices, &out.Subtotal, &out.Total, &out.Collected)
 	if err != nil {
 		return out, err
 	}
-	rows, err := q.Query(ctx, `SELECT COALESCE(u.name,'(sin asignar)'), count(*), sum(d.total)::float8
+	rows, err := q.Query(ctx, `SELECT COALESCE(u.name,'(sin asignar)'), count(*) FILTER (WHERE d.kind='invoice'), sum(`+sgn+`*d.total)::float8
 		FROM documents d LEFT JOIN users u ON u.id=d.owner_id
-		WHERE d.tenant_id=$1 AND `+invoiceValid+` AND d.issue_date BETWEEN $2::date AND $3::date
+		WHERE d.tenant_id=$1 AND `+salesDocs+` AND d.issue_date BETWEEN $2::date AND $3::date
 		GROUP BY 1 ORDER BY 3 DESC`, tenantID, from.Format("2006-01-02"), to.Format("2006-01-02"))
 	if err != nil {
 		return out, err
@@ -62,8 +70,8 @@ func Sales(ctx context.Context, q httpx.Querier, tenantID string, from, to time.
 	if err != nil {
 		return out, err
 	}
-	rows, err = q.Query(ctx, `SELECT to_char(date_trunc('month', d.issue_date),'YYYY-MM'), sum(d.total)::float8
-		FROM documents d WHERE d.tenant_id=$1 AND `+invoiceValid+` AND d.issue_date BETWEEN $2::date AND $3::date
+	rows, err = q.Query(ctx, `SELECT to_char(date_trunc('month', d.issue_date),'YYYY-MM'), sum(`+sgn+`*d.total)::float8
+		FROM documents d WHERE d.tenant_id=$1 AND `+salesDocs+` AND d.issue_date BETWEEN $2::date AND $3::date
 		GROUP BY 1 ORDER BY 1`, tenantID, from.Format("2006-01-02"), to.Format("2006-01-02"))
 	if err != nil {
 		return out, err
@@ -79,10 +87,10 @@ func Sales(ctx context.Context, q httpx.Querier, tenantID string, from, to time.
 // salesByMonth devuelve los últimos n meses, incluidos los meses sin ventas.
 func SalesByMonth(ctx context.Context, q httpx.Querier, tenantID string, n int) ([]MonthSales, error) {
 	rows, err := q.Query(ctx, `
-		SELECT to_char(m,'YYYY-MM'), COALESCE(sum(d.total),0)::float8
+		SELECT to_char(m,'YYYY-MM'), COALESCE(sum(`+sgn+`*d.total),0)::float8
 		FROM generate_series(date_trunc('month', current_date) - ($2::int - 1) * interval '1 month',
 		                     date_trunc('month', current_date), interval '1 month') m
-		LEFT JOIN documents d ON d.tenant_id=$1 AND `+invoiceValid+` AND date_trunc('month', d.issue_date)=m
+		LEFT JOIN documents d ON d.tenant_id=$1 AND `+salesDocs+` AND date_trunc('month', d.issue_date)=m
 		GROUP BY m ORDER BY m`, tenantID, n)
 	if err != nil {
 		return nil, err
@@ -151,7 +159,7 @@ type OverdueInvoice struct {
 
 func OverdueInvoices(ctx context.Context, q httpx.Querier, tenantID string, limit int) ([]OverdueInvoice, error) {
 	rows, err := q.Query(ctx, `SELECT d.id, d.number, c.name, to_char(d.due_date,'YYYY-MM-DD'), (current_date - d.due_date),
-		(d.total - d.paid_total)::float8
+		(d.total - d.paid_total - d.credited_total)::float8
 		FROM documents d JOIN contacts c ON c.id=d.contact_id
 		WHERE d.tenant_id=$1 AND d.kind='invoice' AND d.status IN ('issued','partial') AND d.due_date < current_date
 		ORDER BY d.due_date LIMIT $2`, tenantID, limit)
@@ -174,10 +182,10 @@ type TopProduct struct {
 }
 
 func TopProducts(ctx context.Context, q httpx.Querier, tenantID string, from, to time.Time, limit int) ([]TopProduct, error) {
-	rows, err := q.Query(ctx, `SELECT p.sku, p.name, sum(l.qty)::float8, sum(l.line_subtotal)::float8,
-		sum(l.line_subtotal - l.qty * p.cost)::float8
+	rows, err := q.Query(ctx, `SELECT p.sku, p.name, sum(`+sgn+`*l.qty)::float8, sum(`+sgn+`*l.line_subtotal)::float8,
+		sum(`+sgn+`*(l.line_subtotal - l.qty * p.cost))::float8
 		FROM document_lines l JOIN documents d ON d.id=l.document_id JOIN products p ON p.id=l.product_id
-		WHERE d.tenant_id=$1 AND `+invoiceValid+` AND d.issue_date BETWEEN $2::date AND $3::date
+		WHERE d.tenant_id=$1 AND `+salesDocs+` AND d.issue_date BETWEEN $2::date AND $3::date
 		GROUP BY p.id ORDER BY 4 DESC LIMIT $4`, tenantID, from.Format("2006-01-02"), to.Format("2006-01-02"), limit)
 	if err != nil {
 		return nil, err
@@ -202,8 +210,8 @@ type CustomerSummary struct {
 
 func Customers(ctx context.Context, q httpx.Querier, tenantID, search string, limit int) ([]CustomerSummary, error) {
 	rows, err := q.Query(ctx, `SELECT c.id, c.name,
-		COALESCE((SELECT sum(total) FROM documents d WHERE d.contact_id=c.id AND `+invoiceValid+`),0)::float8,
-		COALESCE((SELECT sum(total-paid_total) FROM documents d WHERE d.contact_id=c.id AND d.kind='invoice' AND d.status IN ('issued','partial')),0)::float8,
+		COALESCE((SELECT sum(`+sgn+`*d.total) FROM documents d WHERE d.contact_id=c.id AND `+salesDocs+`),0)::float8,
+		COALESCE((SELECT sum(total-paid_total-credited_total) FROM documents d WHERE d.contact_id=c.id AND d.kind='invoice' AND d.status IN ('issued','partial')),0)::float8,
 		(SELECT count(*) FROM documents d WHERE d.contact_id=c.id AND `+invoiceValid+`),
 		(SELECT to_char(max(issue_date),'YYYY-MM-DD') FROM documents d WHERE d.contact_id=c.id AND `+invoiceValid+`),
 		(SELECT count(*) FROM deals x JOIN pipeline_stages s ON s.id=x.stage_id WHERE x.contact_id=c.id AND NOT s.is_won AND NOT s.is_lost),
@@ -295,8 +303,8 @@ func (h *Handler) buildDashboard(ctx context.Context, tenantID string) (Dashboar
 	g.Go(func() (err error) { prev, err = Sales(ctx, h.DB, tenantID, pStart, pEnd); return })
 	g.Go(func() error {
 		return h.DB.QueryRow(ctx, `SELECT
-		COALESCE(sum(total-paid_total) FILTER (WHERE status IN ('issued','partial')),0)::float8,
-		COALESCE(sum(total-paid_total) FILTER (WHERE status IN ('issued','partial') AND due_date < current_date),0)::float8,
+		COALESCE(sum(total-paid_total-credited_total) FILTER (WHERE status IN ('issued','partial')),0)::float8,
+		COALESCE(sum(total-paid_total-credited_total) FILTER (WHERE status IN ('issued','partial') AND due_date < current_date),0)::float8,
 		count(*) FILTER (WHERE status IN ('issued','partial') AND due_date < current_date)
 		FROM documents WHERE tenant_id=$1 AND kind='invoice' AND status IN ('issued','partial')`, tenantID).
 			Scan(&out.KPIs.Receivable, &out.KPIs.OverdueAmount, &out.KPIs.OverdueCount)

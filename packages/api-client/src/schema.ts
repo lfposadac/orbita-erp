@@ -680,6 +680,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{id}/credit-notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Corrige una factura con una nota crédito
+         * @description Acredita cantidades de las líneas de la factura con su mismo precio, descuento e IVA, sin superar lo facturado menos lo ya acreditado. Con restock, la mercancía vuelve al inventario. La factura queda con su nuevo saldo (parcial, pagada o acreditada por completo). Responde la nota crédito.
+         */
+        post: operations["createCreditNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/purchases": {
         parameters: {
             query?: never;
@@ -1186,8 +1208,11 @@ export interface components {
         ContactKind: "company" | "person";
         /** @enum {string} */
         ActivityKind: "call" | "meeting" | "task" | "note" | "email";
-        /** @enum {string} */
-        DocKind: "quote" | "order" | "invoice";
+        /**
+         * @description Las facturas salen de un pedido y las notas crédito de una factura; a mano solo se crean cotizaciones y pedidos.
+         * @enum {string}
+         */
+        DocKind: "quote" | "order" | "invoice" | "credit_note";
         Me: {
             /** Format: uuid */
             id: string;
@@ -1458,6 +1483,8 @@ export interface components {
             tax: number;
             /** @description Calculado por la base. */
             total: number;
+            /** @description Cantidad ya acreditada en notas crédito (solo en facturas). */
+            credited_qty?: number;
         };
         Payment: {
             /** Format: uuid */
@@ -1496,6 +1523,9 @@ export interface components {
             tax_total: number;
             total: number;
             paid_total: number;
+            /** @description Suma de las notas crédito de la factura. */
+            credited_total: number;
+            /** @description Lo que falta por cobrar: total − pagos − notas crédito. Negativo es un saldo a favor del cliente; 0 en una nota crédito. */
             balance: number;
             overdue: boolean;
             owner_name: string;
@@ -2881,6 +2911,39 @@ export interface operations {
         responses: {
             201: components["responses"]["Document"];
             400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    createCreditNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                    /** @description Devolver al inventario las cantidades de productos con stock. */
+                    restock?: boolean;
+                    lines: {
+                        /**
+                         * Format: uuid
+                         * @description Línea de la factura.
+                         */
+                        line_id: string;
+                        qty: number;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Document"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };
     };

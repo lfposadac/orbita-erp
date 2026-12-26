@@ -175,6 +175,9 @@ func checkEmittable(kind, status string) error {
 	if kind != "invoice" {
 		return httpx.Errf(http.StatusConflict, "solo las facturas se emiten como factura electrónica")
 	}
+	if status == "credited" {
+		return httpx.Errf(http.StatusConflict, "la factura quedó acreditada por completo con notas crédito")
+	}
 	if status != "issued" && status != "partial" && status != "paid" {
 		return httpx.Errf(http.StatusConflict, "la factura está anulada")
 	}

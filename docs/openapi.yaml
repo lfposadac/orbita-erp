@@ -816,6 +816,44 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
+  /documents/{id}/credit-notes:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [ventas]
+      operationId: createCreditNote
+      summary: Corrige una factura con una nota crédito
+      description: >-
+        Acredita cantidades de las líneas de la factura con su mismo precio,
+        descuento e IVA, sin superar lo facturado menos lo ya acreditado. Con
+        restock, la mercancía vuelve al inventario. La factura queda con su nuevo
+        saldo (parcial, pagada o acreditada por completo). Responde la nota crédito.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, lines]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+                restock: { type: boolean, description: Devolver al inventario las cantidades de productos con stock. }
+                lines:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    type: object
+                    required: [line_id, qty]
+                    properties:
+                      line_id: { type: string, format: uuid, description: Línea de la factura. }
+                      qty: { type: number, exclusiveMinimum: 0 }
+      responses:
+        "201": { $ref: "#/components/responses/Document" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
   /purchases:
     get:
       tags: [compras]
@@ -1439,7 +1477,8 @@ components:
       enum: [call, meeting, task, note, email]
     DocKind:
       type: string
-      enum: [quote, order, invoice]
+      enum: [quote, order, invoice, credit_note]
+      description: Las facturas salen de un pedido y las notas crédito de una factura; a mano solo se crean cotizaciones y pedidos.
 
     Me:
       type: object
@@ -1730,6 +1769,7 @@ components:
         subtotal: { type: number, description: Calculado por la base. }
         tax: { type: number, description: Calculado por la base. }
         total: { type: number, description: Calculado por la base. }
+        credited_qty: { type: number, description: Cantidad ya acreditada en notas crédito (solo en facturas). }
     Payment:
       type: object
       required: [id, amount, method, reference, paid_at]
@@ -1749,7 +1789,7 @@ components:
         status: { type: string }
     SalesDocument:
       type: object
-      required: [id, kind, number, status, contact_id, contact_name, contact_tax_id, source_id, issue_date, due_date, notes, subtotal, tax_total, total, paid_total, balance, overdue, owner_name, created_at]
+      required: [id, kind, number, status, contact_id, contact_name, contact_tax_id, source_id, issue_date, due_date, notes, subtotal, tax_total, total, paid_total, credited_total, balance, overdue, owner_name, created_at]
       properties:
         id: { type: string, format: uuid }
         kind: { $ref: "#/components/schemas/DocKind" }
@@ -1766,7 +1806,8 @@ components:
         tax_total: { type: number }
         total: { type: number }
         paid_total: { type: number }
-        balance: { type: number }
+        credited_total: { type: number, description: Suma de las notas crédito de la factura. }
+        balance: { type: number, description: "Lo que falta por cobrar: total − pagos − notas crédito. Negativo es un saldo a favor del cliente; 0 en una nota crédito." }
         overdue: { type: boolean }
         owner_name: { type: string }
         created_at: { type: string, format: date-time }

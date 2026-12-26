@@ -225,4 +225,6 @@ export const en: Record<string, string> = {
   "Ambiente de pruebas: sin validez fiscal": "Test environment: no tax validity",
   "CUFE": "CUFE",
   "Emitir factura electrónica": "Issue electronic invoice",
+  'Nota crédito': 'Credit note',
+  'Acreditada': 'Credited',
 }

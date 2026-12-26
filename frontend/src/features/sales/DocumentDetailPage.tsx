@@ -10,7 +10,8 @@ import { t } from '../../i18n'
 import { EInvoiceBlock, EmitEInvoiceButton } from '../einvoicing/EInvoiceSection'
 
 const methodLabel = (): Record<string, string> => ({ transfer: t('Transferencia'), cash: t('Efectivo'), card: t('Tarjeta'), other: t('Otro') })
-const backLabel = (kind: string) => (kind === 'invoice' ? t('Volver a facturas') : kind === 'order' ? t('Volver a pedidos') : t('Volver a cotizaciones'))
+const backLabel = (kind: string) =>
+  kind === 'invoice' ? t('Volver a facturas') : kind === 'order' ? t('Volver a pedidos') : kind === 'credit_note' ? t('Volver a notas crédito') : t('Volver a cotizaciones')
 
 export default function DocumentDetailPage() {
   const { id = '' } = useParams()
@@ -19,6 +20,7 @@ export default function DocumentDetailPage() {
   const qc = useQueryClient()
   const toast = useToast()
   const [paying, setPaying] = useState(false)
+  const [crediting, setCrediting] = useState(false)
 
   const { data: d, error, isLoading } = useQuery({ queryKey: ['documents', 'one', id], queryFn: () => api.get<SalesDocument>(`/documents/${id}`) })
 
@@ -95,6 +97,11 @@ export default function DocumentDetailPage() {
                 {t('Anular factura')}
               </button>
             )}
+            {d.kind === 'invoice' && ['issued', 'partial', 'paid'].includes(d.status) && (
+              <button className="btn" onClick={() => setCrediting(true)}>
+                {t('Nota crédito')}
+              </button>
+            )}
             {d.kind === 'invoice' && ['issued', 'partial'].includes(d.status) && (
               <button className="btn primary" onClick={() => setPaying(true)}>
                 {t('Registrar pago')}
@@ -121,7 +128,7 @@ export default function DocumentDetailPage() {
             <div className="muted">{docKindLabel(d.kind)}</div>
             <div className="doc-number">{d.number}</div>
             <div style={{ marginTop: 6 }}>
-              <StatusBadge status={d.status} overdue={d.overdue} />
+              <StatusBadge status={d.status} overdue={d.overdue} kind={d.kind} />
             </div>
           </div>
           <div className="right">
@@ -175,14 +182,24 @@ export default function DocumentDetailPage() {
           <div><span>{t('Subtotal')}</span><span>{money(d.subtotal)}</span></div>
           <div><span>{t('IVA')}</span><span>{money(d.tax_total)}</span></div>
           <div className="grand"><span>{t('Total')}</span><span>{money(d.total)}</span></div>
-          {d.kind === 'invoice' && d.paid_total > 0 && (
+          {d.kind === 'invoice' && (d.paid_total > 0 || d.credited_total > 0) && (
             <>
-              <div className="muted"><span>{t('Pagado')}</span><span>{money(d.paid_total)}</span></div>
-              <div><strong>{t('Saldo')}</strong><strong>{money(d.balance)}</strong></div>
+              {d.paid_total > 0 && <div className="muted"><span>{t('Pagado')}</span><span>{money(d.paid_total)}</span></div>}
+              {d.credited_total > 0 && <div className="muted"><span>{t('Notas crédito')}</span><span>{money(d.credited_total)}</span></div>}
+              {d.balance < 0 ? (
+                <div><strong>{t('Saldo a favor del cliente')}</strong><strong>{money(-d.balance)}</strong></div>
+              ) : (
+                <div><strong>{t('Saldo')}</strong><strong>{money(d.balance)}</strong></div>
+              )}
             </>
           )}
         </div>
-        {d.notes && <p className="small" style={{ marginTop: 20, whiteSpace: 'pre-wrap' }}>{d.notes}</p>}
+        {d.notes && (
+          <p className="small" style={{ marginTop: 20, whiteSpace: 'pre-wrap' }}>
+            {d.kind === 'credit_note' && <strong>{t('Motivo:')} </strong>}
+            {d.notes}
+          </p>
+        )}
         <EInvoiceBlock doc={d} />
       </article>
 
@@ -204,6 +221,7 @@ export default function DocumentDetailPage() {
       )}
 
       {paying && <PaymentForm doc={d} onClose={() => setPaying(false)} onDone={refresh} />}
+      {crediting && <CreditNoteForm doc={d} onClose={() => setCrediting(false)} onDone={refresh} />}
     </div>
   )
 }
@@ -250,6 +268,81 @@ function PaymentForm(props: { doc: SalesDocument; onClose: () => void; onDone: (
         <Field label={t('Referencia')}>
           <input className="input" value={reference} onChange={(e) => setReference(e.target.value)} placeholder={t('N.º de transacción')} />
         </Field>
+      </div>
+    </Modal>
+  )
+}
+
+// CreditNoteForm acredita cantidades de las líneas de la factura. Los precios,
+// descuentos e IVA salen de la factura y los totales los calcula Órbita.
+function CreditNoteForm(props: { doc: SalesDocument; onClose: () => void; onDone: () => void }) {
+  const toast = useToast()
+  const nav = useNavigate()
+  const lines = (props.doc.lines ?? []).map((l) => ({ ...l, left: Math.max(0, l.qty - (l.credited_qty ?? 0)) }))
+  const [qty, setQty] = useState<Record<string, number>>({})
+  const [reason, setReason] = useState('')
+  const [restock, setRestock] = useState(true)
+  const chosen = lines.filter((l) => (qty[l.id] ?? 0) > 0).map((l) => ({ line_id: l.id, qty: qty[l.id]! }))
+  const save = useMutation({
+    mutationFn: () => api.post<SalesDocument>(`/documents/${props.doc.id}/credit-notes`, { reason, restock, lines: chosen }),
+    onSuccess: (nc) => {
+      props.onDone()
+      toast(t('Nota crédito {number} emitida', { number: nc.number }))
+      props.onClose()
+      nav(`/ventas/${nc.id}`)
+    },
+  })
+  return (
+    <Modal
+      open
+      onClose={props.onClose}
+      title={t('Nota crédito sobre {number}', { number: props.doc.number })}
+      footer={
+        <>
+          <button className="btn" onClick={props.onClose}>{t('Cancelar')}</button>
+          <button className="btn primary" disabled={save.isPending || chosen.length === 0 || reason.trim().length < 5} onClick={() => save.mutate()}>
+            {t('Emitir nota crédito')}
+          </button>
+        </>
+      }
+    >
+      <div className="stack">
+        <ErrorBox error={save.error} />
+        <table>
+          <thead>
+            <tr>
+              <th>{t('Descripción')}</th>
+              <th className="num">{t('Facturado')}</th>
+              <th className="num">{t('Disponible')}</th>
+              <th className="num">{t('A acreditar')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l) => (
+              <tr key={l.id}>
+                <td>
+                  {l.description}
+                  <div className="cell-sub">{money(l.unit_price)}</div>
+                </td>
+                <td className="num">{num(l.qty)}</td>
+                <td className="num">{num(l.left)}</td>
+                <td className="num">
+                  <input className="input num" type="number" min={0} max={l.left} step="any" disabled={l.left <= 0}
+                    aria-label={t('Cantidad a acreditar de {item}', { item: l.description })}
+                    value={qty[l.id] ?? ''} onChange={(e) => setQty({ ...qty, [l.id]: Number(e.target.value) })} style={{ maxWidth: 110 }} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <Field label={t('Motivo')} hint={t('Queda escrito en la nota: devolución, descuento posterior, error en la factura…')}>
+          <textarea className="input" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+        </Field>
+        <label className="check">
+          <input type="checkbox" checked={restock} onChange={(e) => setRestock(e.target.checked)} />
+          <span>{t('Devolver la mercancía al inventario')}</span>
+        </label>
+        <p className="small muted">{t('Precios, descuentos e IVA salen de la factura; el total lo calcula Órbita al emitir.')}</p>
       </div>
     </Modal>
   )

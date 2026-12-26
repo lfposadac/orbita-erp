@@ -3,6 +3,7 @@ package sales
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -31,6 +32,7 @@ func TestDocNumber(t *testing.T) {
 		{KindQuote, 1, "COT-00001"},
 		{KindOrder, 42, "PED-00042"},
 		{KindInvoice, 1234, "FAC-01234"},
+		{KindCreditNote, 7, "NC-00007"},
 		{KindInvoice, 123456, "FAC-123456"}, // más de 5 dígitos no se trunca
 	}
 	for _, tc := range cases {
@@ -349,5 +351,75 @@ func TestBalance(t *testing.T) {
 	}
 	for _, tc := range cases {
 		assert.Equal(t, tc.want, balance(tc.total, tc.paid), "total %v, pagado %v", tc.total, tc.paid)
+	}
+}
+
+func TestCheckCreditable(t *testing.T) {
+	for _, st := range []string{StatusIssued, StatusPartial, StatusPaid} {
+		assert.NoError(t, checkCreditable(KindInvoice, st, "FAC-00001"), st)
+	}
+	for _, st := range []string{StatusVoid, StatusCredited} {
+		requireAPIError(t, checkCreditable(KindInvoice, st, "FAC-00001"), http.StatusConflict, "la factura FAC-00001 ("+st+") no admite notas crédito")
+	}
+	for _, kind := range []string{KindQuote, KindOrder, KindCreditNote} {
+		requireAPIError(t, checkCreditable(kind, StatusIssued, "X"), http.StatusConflict, "solo las facturas reciben notas crédito")
+	}
+}
+
+func TestCheckCreditReason(t *testing.T) {
+	got, err := checkCreditReason("  Devolución por garantía  ")
+	require.NoError(t, err)
+	assert.Equal(t, "Devolución por garantía", got)
+	for _, bad := range []string{"", "    ", "malo", strings.Repeat("á", 501)} {
+		_, err := checkCreditReason(bad)
+		requireAPIError(t, err, http.StatusBadRequest, "escribe el motivo de la nota crédito (entre 5 y 500 caracteres)")
+	}
+}
+
+func TestCheckCreditLines(t *testing.T) {
+	remaining := map[string]float64{"a": 3, "b": 0.5}
+	cases := []struct {
+		name    string
+		req     []creditRequest
+		wantErr string
+	}{
+		{"parcial", []creditRequest{{"a", 1}}, ""},
+		{"todo lo que queda", []creditRequest{{"a", 3}, {"b", 0.5}}, ""},
+		{"sin líneas", nil, "el documento debe tener entre 1 y 200 líneas"},
+		{"línea ajena", []creditRequest{{"z", 1}}, "línea 1: no es una línea de esta factura"},
+		{"repetida", []creditRequest{{"a", 1}, {"a", 1}}, "línea 2: está repetida"},
+		{"cantidad cero", []creditRequest{{"a", 0}}, "línea 1: la cantidad debe ser mayor que cero"},
+		{"cantidad negativa", []creditRequest{{"a", -1}}, "línea 1: la cantidad debe ser mayor que cero"},
+		{"más de lo que queda", []creditRequest{{"b", 0.6}}, "línea 1: solo quedan 0.50 por acreditar"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkCreditLines(tc.req, remaining)
+			if tc.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			requireAPIError(t, err, http.StatusBadRequest, tc.wantErr)
+		})
+	}
+}
+
+func TestInvoiceStatusAfter(t *testing.T) {
+	cases := []struct {
+		name                  string
+		total, paid, credited float64
+		want                  string
+	}{
+		{"sin pagos ni notas", 1190, 0, 0, StatusIssued},
+		{"nota parcial", 1190, 0, 190, StatusPartial},
+		{"pago y nota que saldan", 1190, 1000, 190, StatusPaid},
+		{"pagada y luego nota: saldo a favor", 1190, 1190, 190, StatusPaid},
+		{"acreditada por completo", 1190, 0, 1190, StatusCredited},
+		{"pagada y acreditada por completo", 1190, 1190, 1190, StatusCredited},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, invoiceStatusAfter(tc.total, tc.paid, tc.credited))
+		})
 	}
 }

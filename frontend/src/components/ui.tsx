@@ -103,11 +103,13 @@ export function ErrorBox({ error }: { error: unknown }) {
 
 const statusTone: Record<string, string> = {
   overdue: 'red', paid: 'green', accepted: 'green', delivered: 'green', invoiced: 'brand', converted: 'brand', confirmed: 'brand',
-  sent: 'brand', partial: 'pink', issued: 'amber', rejected: 'red', cancelled: 'red', void: 'red',
+  sent: 'brand', partial: 'pink', issued: 'amber', rejected: 'red', cancelled: 'red', void: 'red', credited: 'brand',
 }
 
-export function StatusBadge({ status, overdue }: { status: string; overdue?: boolean }) {
+export function StatusBadge({ status, overdue, kind }: { status: string; overdue?: boolean; kind?: string }) {
   if (overdue) return <span className="badge red">{t('Vencida')}</span>
+  // Una nota crédito emitida no está pendiente de nada: ya corrigió su factura.
+  if (kind === 'credit_note') return <span className="badge brand">{t('Emitida')}</span>
   return <span className={`badge ${statusTone[status] ?? ''}`}>{statusLabel(status)}</span>
 }
 

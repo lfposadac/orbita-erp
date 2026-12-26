@@ -1,4 +1,5 @@
-// Package sales implementa el ciclo comercial: cotización → pedido → factura → pagos.
+// Package sales implementa el ciclo comercial: cotización → pedido → factura → pagos,
+// y las notas crédito que corrigen una factura.
 // Cada transición corre en una transacción con bloqueo de fila del documento.
 package sales
 
@@ -21,4 +22,5 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Post("/api/documents/{id}/convert", h.convertDocument)
 	r.Post("/api/documents/{id}/cancel", h.cancelDocument)
 	r.Post("/api/documents/{id}/payments", h.addPayment)
+	r.Post("/api/documents/{id}/credit-notes", h.createCreditNote)
 }

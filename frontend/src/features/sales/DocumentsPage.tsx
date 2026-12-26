@@ -28,7 +28,9 @@ const statusOptions = (): Record<string, { value: string; label: string }[]> => 
     { value: 'partial', label: t('Pago parcial') },
     { value: 'overdue', label: t('Vencidas') },
     { value: 'paid', label: t('Pagadas') },
+    { value: 'credited', label: t('Acreditadas') },
   ],
+  credit_note: [],
 })
 
 export default function DocumentsPage() {
@@ -66,9 +68,12 @@ export default function DocumentsPage() {
             { value: 'quote', label: t('Cotizaciones') },
             { value: 'order', label: t('Pedidos') },
             { value: 'invoice', label: t('Facturas') },
+            { value: 'credit_note', label: t('Notas crédito') },
           ]}
         />
-        <Segmented label={t('Estado')} value={status} onChange={(s) => setFilter(kind, s)} options={statusOptions()[kind] ?? []} />
+        {(statusOptions()[kind] ?? []).length > 0 && (
+          <Segmented label={t('Estado')} value={status} onChange={(s) => setFilter(kind, s)} options={statusOptions()[kind] ?? []} />
+        )}
         <span className="spacer" />
         <input className="input search" placeholder={t('Número o cliente…')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Buscar documentos')} type="search" autoComplete="off" spellCheck={false} />
       </div>
@@ -102,7 +107,7 @@ export default function DocumentsPage() {
                   <td className="nowrap">{date(d.issue_date)}</td>
                   {kind === 'invoice' && <td className="nowrap">{date(d.due_date)}</td>}
                   <td>
-                    <StatusBadge status={d.status} overdue={d.overdue} />
+                    <StatusBadge status={d.status} overdue={d.overdue} kind={d.kind} />
                   </td>
                   <td className="num nowrap">{money(d.total)}</td>
                   {kind === 'invoice' && <td className="num nowrap">{d.balance > 0 ? money(d.balance) : <span className="muted">—</span>}</td>}
