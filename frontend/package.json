@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.2",
-    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist": "^6.0.0",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@orbita/api-client": "*",
     "@tanstack/react-query": "^5.108.9",
