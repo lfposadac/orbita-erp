@@ -146,3 +146,34 @@ func TestNewProvider(t *testing.T) {
 	assert.False(t, validReceipt(Receipt{Status: "generated"}))
 	assert.True(t, validReceipt(Receipt{Status: StatusAccepted}))
 }
+
+func TestCreditConcept(t *testing.T) {
+	two, six := 2, 6
+	cases := []struct {
+		name          string
+		requested     *int
+		note, invoice string
+		want          int
+		wantErr       bool
+	}{
+		{"acredita toda la factura: anulación", nil, "1190000.00", "1190000", 2, false},
+		{"acredita una parte: devolución parcial", nil, "100.00", "1190000.00", 1, false},
+		{"el pedido manda", &two, "100.00", "1190000.00", 2, false},
+		{"fuera de la tabla 13.2.4", &six, "100.00", "1190000.00", 0, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := creditConcept(c.requested, c.note, c.invoice)
+			if c.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, c.want, got)
+		})
+	}
+	assert.Equal(t, "Ajuste de precio. Motivo: precio pactado distinto", creditDescription(4, " precio pactado distinto "))
+	// La DIAN pide al menos 20 caracteres.
+	assert.Equal(t, "Corrección de la factura electrónica: Otros", creditDescription(5, ""))
+	assert.Equal(t, "Otros. Motivo: error", creditDescription(5, "error"))
+}

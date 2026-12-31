@@ -109,3 +109,16 @@ func FuzzParseTaxID(f *testing.F) {
 		}
 	})
 }
+
+// Ejemplo de identificador universal de una nota crédito del anexo técnico
+// de la DIAN (numeral 11.1.4.2): mismos datos, mismo CUDE.
+func TestCudeMatchesDianExample(t *testing.T) {
+	at := time.Date(2019, 1, 12, 7, 0, 0, 0, colombia)
+	in := CufeInput{Number: "8110007871", IssuedAt: at, Subtotal: "5000.00", IVA: "950.00", INC: "0", ICA: "0.00",
+		Total: "5950.00", IssuerNIT: "900373076", BuyerID: "8355990", Environment: EnvProduction}
+	assert.Equal(t, "81100078712019-01-1207:00:00-05:005000.0001950.00040.00030.005950.009003730768355990123011",
+		cufeSource(CufeInput{Number: in.Number, IssuedAt: at, Subtotal: in.Subtotal, IVA: in.IVA, INC: in.INC, ICA: in.ICA,
+			Total: in.Total, IssuerNIT: in.IssuerNIT, BuyerID: in.BuyerID, TechKey: "12301", Environment: in.Environment}))
+	assert.Equal(t, "907e4444decc9e59c160a2fb3b6659b33dc5b632a5008922b9a62f83f757b1c448e47f5867f2b50dbdb96f48c7681168",
+		Cude(in, "12301"))
+}

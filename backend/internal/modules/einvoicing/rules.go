@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"orbita/internal/platform/httpx"
 )
@@ -12,13 +13,14 @@ import (
 // Reglas de negocio sin base de datos (probadas en rules_test.go).
 
 var (
-	nitRe        = regexp.MustCompile(`^[0-9]{5,15}$`)
-	prefixRe     = regexp.MustCompile(`^[A-Z0-9]{0,4}$`)
-	techKeyRe    = regexp.MustCompile(`^[A-Za-z0-9]{8,128}$`)
-	cityCodeRe   = regexp.MustCompile(`^[0-9]{5}$`)
-	deptCodeRe   = regexp.MustCompile(`^[0-9]{2}$`)
-	taxLevelRe   = regexp.MustCompile(`^[A-Z]-[0-9]{2}(-PN)?(;[A-Z]-[0-9]{2}(-PN)?){0,9}$`) // O-13, O-15, R-99-PN…
-	resolutionRe = regexp.MustCompile(`^[0-9]{6,20}$`)
+	nitRe         = regexp.MustCompile(`^[0-9]{5,15}$`)
+	prefixRe      = regexp.MustCompile(`^[A-Z0-9]{0,4}$`)
+	techKeyRe     = regexp.MustCompile(`^[A-Za-z0-9]{8,128}$`)
+	cityCodeRe    = regexp.MustCompile(`^[0-9]{5}$`)
+	deptCodeRe    = regexp.MustCompile(`^[0-9]{2}$`)
+	taxLevelRe    = regexp.MustCompile(`^[A-Z]-[0-9]{2}(-PN)?(;[A-Z]-[0-9]{2}(-PN)?){0,9}$`) // O-13, O-15, R-99-PN…
+	resolutionRe  = regexp.MustCompile(`^[0-9]{6,20}$`)
+	softwarePINRe = regexp.MustCompile(`^[A-Za-z0-9]{4,32}$`)
 )
 
 // maxRange: una resolución de la DIAN nunca autoriza más que esto; un rango
@@ -41,6 +43,11 @@ type profileReq struct {
 	Phone          string `json:"phone"`
 	Email          string `json:"email"`
 	Environment    string `json:"environment"`
+	// CreditNotePrefix numera las notas crédito electrónicas (NC1, NC2…).
+	CreditNotePrefix string `json:"credit_note_prefix"`
+	// SoftwarePIN es el PIN del software ante la DIAN, para el CUDE de las
+	// notas. Solo se recibe: vacío conserva el guardado y nunca se devuelve.
+	SoftwarePIN string `json:"software_pin,omitempty"`
 }
 
 // normalizeProfile limpia y valida los datos fiscales del emisor.
@@ -55,6 +62,11 @@ func normalizeProfile(p *profileReq) error {
 	p.PostalCode = httpx.Trim(p.PostalCode, 10)
 	p.Phone = httpx.Trim(p.Phone, 40)
 	p.Email = strings.TrimSpace(p.Email)
+	p.CreditNotePrefix = strings.ToUpper(strings.TrimSpace(p.CreditNotePrefix))
+	p.SoftwarePIN = strings.TrimSpace(p.SoftwarePIN)
+	if p.CreditNotePrefix == "" {
+		p.CreditNotePrefix = "NC"
+	}
 	if p.TaxLevelCodes == "" {
 		p.TaxLevelCodes = "R-99-PN"
 	}
@@ -83,6 +95,10 @@ func normalizeProfile(p *profileReq) error {
 		return httpx.Errf(http.StatusBadRequest, "correo inválido")
 	case p.Environment != EnvTest && p.Environment != EnvProduction:
 		return httpx.Errf(http.StatusBadRequest, "el ambiente debe ser test o production")
+	case !prefixRe.MatchString(p.CreditNotePrefix):
+		return httpx.Errf(http.StatusBadRequest, "el prefijo de las notas crédito tiene máximo 4 letras o números")
+	case p.SoftwarePIN != "" && !softwarePINRe.MatchString(p.SoftwarePIN):
+		return httpx.Errf(http.StatusBadRequest, "el PIN del software no es válido")
 	}
 	return nil
 }
@@ -170,10 +186,17 @@ func checkUsable(s ResolutionState) error {
 	return nil
 }
 
-// checkEmittable: solo una factura vigente se vuelve factura electrónica.
+// checkEmittable: solo una factura vigente o una nota crédito se vuelven
+// documento electrónico.
 func checkEmittable(kind, status string) error {
+	if kind == "credit_note" {
+		if status != "issued" {
+			return httpx.Errf(http.StatusConflict, "la nota crédito está anulada")
+		}
+		return nil
+	}
 	if kind != "invoice" {
-		return httpx.Errf(http.StatusConflict, "solo las facturas se emiten como factura electrónica")
+		return httpx.Errf(http.StatusConflict, "solo las facturas y las notas crédito se emiten como documento electrónico")
 	}
 	if status == "credited" {
 		return httpx.Errf(http.StatusConflict, "la factura quedó acreditada por completo con notas crédito")
@@ -182,4 +205,42 @@ func checkEmittable(kind, status string) error {
 		return httpx.Errf(http.StatusConflict, "la factura está anulada")
 	}
 	return nil
+}
+
+// Conceptos de corrección de una nota crédito (anexo técnico, tabla 13.2.4).
+var creditConcepts = map[int]string{
+	1: "Devolución parcial de los bienes y/o no aceptación parcial del servicio",
+	2: "Anulación de factura electrónica",
+	3: "Rebaja o descuento parcial o total",
+	4: "Ajuste de precio",
+	5: "Otros",
+}
+
+// creditConcept elige el concepto de corrección: el pedido, o si no viene, 2
+// (anulación) cuando la nota acredita la factura completa y 1 (devolución
+// parcial) en otro caso. Los importes llegan de la base como texto.
+func creditConcept(requested *int, noteTotal, invoiceTotal string) (int, error) {
+	if requested != nil {
+		if _, ok := creditConcepts[*requested]; !ok {
+			return 0, httpx.Errf(http.StatusBadRequest, "el concepto de corrección debe ser 1, 2, 3, 4 o 5")
+		}
+		return *requested, nil
+	}
+	if parseDecimal(noteTotal) == parseDecimal(invoiceTotal) {
+		return 2, nil
+	}
+	return 1, nil
+}
+
+// creditDescription es la descripción de la corrección: el concepto y el
+// motivo que se escribió en la nota. La DIAN pide entre 20 y 5000 caracteres.
+func creditDescription(concept int, reason string) string {
+	d := creditConcepts[concept]
+	if reason = strings.TrimSpace(reason); reason != "" {
+		d += ". Motivo: " + reason
+	}
+	if utf8.RuneCountInString(d) < 20 {
+		d = "Corrección de la factura electrónica: " + d
+	}
+	return httpx.Trim(d, 5000)
 }

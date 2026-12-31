@@ -877,7 +877,7 @@ export interface paths {
         };
         get: operations["getEInvoice"];
         put?: never;
-        /** @description Convierte la factura en factura electrónica: toma el siguiente número de la resolución activa (bajo bloqueo, sin huecos), calcula el CUFE y genera el XML. Idempotente: si ya existe devuelve la misma con 200. Si hay proveedor configurado, la transmite. */
+        /** @description Convierte la factura en factura electrónica: toma el siguiente número de la resolución activa (bajo bloqueo, sin huecos), calcula el CUFE y genera el XML. Sobre una nota crédito cuya factura ya es electrónica, genera la nota crédito electrónica: numera con el prefijo de notas, calcula el CUDE con el PIN del software y referencia la factura. Idempotente: si ya existe devuelve la misma con 200. Si hay proveedor configurado, la transmite. */
         post: operations["emitEInvoice"];
         delete?: never;
         options?: never;
@@ -1031,8 +1031,15 @@ export interface components {
             /** Format: email */
             email: string;
             environment?: components["schemas"]["EInvoiceEnvironment"];
+            /** @description Prefijo de las notas crédito electrónicas. Por defecto NC. */
+            credit_note_prefix?: string;
+            /** @description PIN del software ante la DIAN, para el CUDE de las notas. Se guarda cifrado y nunca se devuelve; vacío conserva el actual. */
+            software_pin?: string;
         };
         EInvoiceProfileOut: components["schemas"]["EInvoiceProfile"] & {
+            software_pin_set: boolean;
+            /** @description Siguiente consecutivo de las notas crédito electrónicas. */
+            credit_note_next: number;
             /** Format: date-time */
             updated_at: string;
         };
@@ -1094,8 +1101,10 @@ export interface components {
         EInvoice: {
             /** Format: uuid */
             document_id: string;
+            /** @enum {string} */
+            doc_type: "invoice" | "credit_note";
             number: string;
-            /** @description SHA-384 en hexadecimal (96 caracteres). */
+            /** @description SHA-384 en hexadecimal (96 caracteres): el CUFE de una factura o el CUDE de una nota. */
             cufe: string;
             status: components["schemas"]["EInvoiceStatus"];
             environment: components["schemas"]["EInvoiceEnvironment"];
@@ -1106,7 +1115,8 @@ export interface components {
             message: string;
             /** @description Consulta pública del documento en la DIAN; es el contenido del QR. */
             qr_url: string;
-            resolution: {
+            /** @description Numeración autorizada de una factura; null en una nota. */
+            resolution: null | {
                 number: string;
                 prefix: string;
                 from_number: number;
@@ -1115,6 +1125,13 @@ export interface components {
                 valid_from: string;
                 /** Format: date */
                 valid_to: string;
+            };
+            /** @description Lo que corrige una nota crédito; null en una factura. */
+            correction: null | {
+                /** @enum {integer} */
+                concept: 1 | 2 | 3 | 4 | 5;
+                invoice_number: string;
+                invoice_cufe: string;
             };
             issuer: null | {
                 legal_name: string;
@@ -3174,7 +3191,17 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Solo notas crédito. Concepto de corrección de la DIAN (1 devolución parcial, 2 anulación, 3 rebaja o descuento, 4 ajuste de precio, 5 otros). Por defecto 2 si la nota acredita la factura completa y 1 si no.
+                     * @enum {integer}
+                     */
+                    concept?: 1 | 2 | 3 | 4 | 5;
+                };
+            };
+        };
         responses: {
             200: components["responses"]["EInvoice"];
             201: components["responses"]["EInvoice"];

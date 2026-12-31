@@ -69,7 +69,7 @@ type CufeInput struct {
 	Total       string    // ValTot: valor a pagar
 	IssuerNIT   string    // NitOFE, sin dígito de verificación
 	BuyerID     string    // NumAdq, sin dígito de verificación
-	TechKey     string    // ClTec de la resolución
+	TechKey     string    // ClTec de la resolución (en el CUDE, el PIN del software)
 	Environment string    // production | test
 }
 
@@ -96,6 +96,14 @@ func cufeSource(in CufeInput) string {
 func Cufe(in CufeInput) string {
 	sum := sha512.Sum384([]byte(cufeSource(in)))
 	return hex.EncodeToString(sum[:])
+}
+
+// Cude es el Código Único de Documento Electrónico de una nota crédito: la
+// misma composición del CUFE con el valor y los impuestos de la nota y, en
+// lugar de la clave técnica, el PIN del software (anexo técnico, 11.1.4.2).
+func Cude(in CufeInput, softwarePIN string) string {
+	in.TechKey = softwarePIN
+	return Cufe(in)
 }
 
 // QRURL es la consulta pública del documento en la DIAN. El QR de la

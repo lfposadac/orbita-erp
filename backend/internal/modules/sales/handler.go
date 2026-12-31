@@ -73,7 +73,7 @@ type Document struct {
 	Lines     []Line    `json:"lines,omitempty"`
 	Payments  []Payment `json:"payments,omitempty"`
 	Related   []DocRef  `json:"related,omitempty"`
-	// EInvoice es el resumen de la factura electrónica, si ya se generó (módulo einvoicing).
+	// EInvoice es el resumen de la factura o nota crédito electrónica, si ya se generó (módulo einvoicing).
 	EInvoice *EInvoiceRef `json:"einvoice,omitempty"`
 }
 
@@ -178,7 +178,7 @@ func (h *Handler) loadDocument(ctx context.Context, q httpx.Querier, tenantID, i
 		err := row.Scan(&x.ID, &x.Kind, &x.Number, &x.Status)
 		return x, err
 	})
-	if err != nil || d.Kind != KindInvoice {
+	if err != nil || (d.Kind != KindInvoice && d.Kind != KindCreditNote) {
 		return d, err
 	}
 	var e EInvoiceRef

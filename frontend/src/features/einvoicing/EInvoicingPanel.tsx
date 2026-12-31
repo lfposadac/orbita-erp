@@ -10,6 +10,7 @@ import { t } from '../../i18n'
 const blankProfile: EInvoiceProfile = {
   nit: '', dv: '', legal_name: '', person_type: 1, tax_level_codes: 'R-99-PN', tax_scheme: '01', address: '', city: '',
   city_code: '', department: '', department_code: '', postal_code: '', phone: '', email: '', environment: 'test',
+  credit_note_prefix: 'NC',
 }
 
 /** Ajustes → Facturación electrónica (solo owner y admin). */
@@ -36,7 +37,7 @@ export function EInvoicingPanel() {
   )
 }
 
-function ProfileForm({ initial }: { initial: EInvoiceProfile }) {
+function ProfileForm({ initial }: { initial: EInvoiceProfile & { software_pin_set?: boolean } }) {
   const qc = useQueryClient()
   const toast = useToast()
   const [p, setP] = useState<EInvoiceProfile>(initial)
@@ -106,6 +107,17 @@ function ProfileForm({ initial }: { initial: EInvoiceProfile }) {
         </Field>
         <Field label={t('Correo de facturación')}>
           <input className="input" type="email" required value={p.email} onChange={(e) => set('email', e.target.value)} />
+        </Field>
+        <Field label={t('Prefijo de las notas crédito')} hint={t('Hasta 4 caracteres. Las notas crédito electrónicas no usan resolución de numeración.')}>
+          <input className="input mono" maxLength={4} value={p.credit_note_prefix ?? ''}
+            onChange={(e) => set('credit_note_prefix', e.target.value.toUpperCase())} />
+        </Field>
+        <Field label={t('PIN del software')}
+          hint={initial.software_pin_set
+            ? t('Ya está registrado. Escribe uno solo si cambió; se guarda cifrado y no se vuelve a mostrar.')
+            : t('Lo da tu proveedor tecnológico o el registro del software en la DIAN. Se usa en el CUDE de las notas crédito; se guarda cifrado.')}>
+          <input className="input mono" type="password" autoComplete="off" value={p.software_pin ?? ''}
+            placeholder={initial.software_pin_set ? '••••••' : ''} onChange={(e) => set('software_pin', e.target.value)} />
         </Field>
         <fieldset className="full fieldset">
           <legend>{t('Ambiente')}</legend>

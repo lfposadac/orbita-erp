@@ -35,7 +35,7 @@ Ambas usan la API Go real en Render. Entra con **demo@orbita.dev** / **demo-orbi
 | --- | --- |
 | **CRM** | Contactos (empresas y personas), pipeline kanban con arrastrar y soltar, probabilidad por etapa, actividades (llamadas, reuniones, tareas, notas) |
 | **Ventas** | Cotización → pedido → factura sin volver a digitar, numeración consecutiva por empresa, descuentos e IVA por línea, pagos parciales, cartera vencida, impresión/PDF |
-| **Facturación electrónica DIAN** | Resoluciones de numeración con alertas, CUFE (SHA-384), XML UBL 2.1 del anexo 1.9, código QR y representación gráfica; la firma y el envío van por un proveedor tecnológico conectable |
+| **Facturación electrónica DIAN** | Resoluciones de numeración con alertas, CUFE (SHA-384), XML UBL 2.1 del anexo 1.9, código QR y representación gráfica; nota crédito electrónica con CUDE que referencia la factura; la firma y el envío van por un proveedor tecnológico conectable |
 | **Compras** | Órdenes de compra a proveedores, recepción parcial o total que suma inventario y recalcula el costo promedio ponderado |
 | **Inventario** | Catálogo con costo y margen, stock que se descuenta al confirmar pedidos, ajustes con motivo, kardex de movimientos, alertas de stock mínimo |
 | **Análisis** | Tablero con ventas por mes, cartera, pipeline ponderado, tasa de cierre, productos más vendidos |
@@ -141,7 +141,7 @@ Cada cambio pasa por el CI antes de llegar a `main`:
 | --- | --- |
 | **Reglas de negocio (Go)** | Tablas de casos para el ciclo cotización → pedido → factura, pagos, validaciones e inventario, sin base de datos |
 | **Integración (Go + PostgreSQL real)** | Cada endpoint, aislamiento entre empresas, IDOR, concurrencia de inventario y de numeración DIAN, con `-race` |
-| **Facturación electrónica** | CUFE contra el ejemplo oficial del anexo, dígito de verificación, XML bien formado y proveedor falso con `testify/mock` |
+| **Facturación electrónica** | CUFE y CUDE contra los ejemplos oficiales del anexo, dígito de verificación, XML bien formado y proveedor falso con `testify/mock` |
 | **Contrato** | `docs/openapi.yaml` contra el router de Go; los tipos de la web y la app se generan desde ahí |
 | **Asistente de IA** | Modelo falso que intenta saltar a otra empresa o borrar datos: las herramientas solo ven la empresa de la sesión |
 | **Clientes (Vitest)** | Renovación de tokens con una sola petición en vuelo, sesión, idiomas |
@@ -169,7 +169,7 @@ Modelo de amenazas (STRIDE), controles y limitaciones conocidas: [docs/security.
 | [Arquitectura](docs/architecture.md) | Módulos, flujo de una petición, principios SOLID aplicados, i18n, modelo de datos, multiempresa |
 | [Frontend](docs/frontend.md) | Patrones de React, sistema de diseño, seguridad en el cliente, accesibilidad, skills usados |
 | [API](docs/api.md) | Referencia de endpoints con ejemplos |
-| [Facturación electrónica](docs/einvoicing.md) | Qué hace Órbita y qué el proveedor, CUFE, XML, QR, cómo configurar y cómo conectar un proveedor |
+| [Facturación electrónica](docs/einvoicing.md) | Qué hace Órbita y qué el proveedor, CUFE, nota crédito y CUDE, XML, QR, cómo configurar y cómo conectar un proveedor |
 | [Asistente de IA](docs/ai-assistant.md) | Cómo funciona, proveedores, cómo agregar herramientas |
 | [Seguridad](docs/security.md) | STRIDE, controles, limitaciones y hoja de ruta |
 | [Despliegue](docs/deployment.md) | Docker, Render + GitHub Pages, variables de entorno, TLS, respaldos |

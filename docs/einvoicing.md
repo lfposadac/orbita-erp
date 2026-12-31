@@ -1,6 +1,6 @@
 # Facturación electrónica DIAN
 
-Órbita prepara la factura electrónica de venta según el anexo técnico 1.9 de la DIAN (Resolución 000165 de 2023). La firma digital y la transmisión las hace un **proveedor tecnológico autorizado**: hasta conectar uno, las facturas quedan generadas, con número, CUFE, XML y QR, pero **sin validez fiscal**. La decisión y sus razones están en el [ADR 0014](adr/0014-facturacion-electronica-dian.md).
+Órbita prepara la factura electrónica de venta y la nota crédito electrónica según el anexo técnico 1.9 de la DIAN (Resolución 000165 de 2023). La firma digital y la transmisión las hace un **proveedor tecnológico autorizado**: hasta conectar uno, las facturas quedan generadas, con número, CUFE, XML y QR, pero **sin validez fiscal**. La decisión y sus razones están en el [ADR 0014](adr/0014-facturacion-electronica-dian.md).
 
 ## Qué hace Órbita y qué hace el proveedor
 
@@ -10,6 +10,7 @@
 | Resoluciones de numeración con su clave técnica (cifrada) y alertas de agotamiento y vencimiento | Órbita | `POST /api/einvoicing/resolutions` |
 | Número consecutivo sin huecos ni repetidos | Órbita | Bloqueo de la resolución en la emisión |
 | CUFE (SHA-384) | Órbita | `einvoicing.Cufe`, probado con el ejemplo del anexo |
+| Nota crédito electrónica: número, CUDE y XML `CreditNote` | Órbita | `einvoicing.Cude` y `BuildCreditNoteXML` · `POST /api/documents/{id}/einvoice` sobre la nota |
 | XML UBL 2.1 con `DianExtensions` | Órbita | `einvoicing.BuildXML` · `GET /api/documents/{id}/einvoice/xml` |
 | Código QR y representación gráfica (impresión o PDF) | Órbita | Detalle de la factura |
 | Firma XAdES-EPES con el certificado digital del emisor | Proveedor | — |
@@ -23,9 +24,10 @@
 2. **Datos fiscales.** En Ajustes → Facturación electrónica (dueño o administrador): NIT sin DV (Órbita calcula y verifica el dígito), razón social, tipo de persona, responsabilidades de la casilla 53 del RUT (`O-13;O-15`, o `R-99-PN` si no tiene), tributo (`01` IVA o `ZZ`), dirección, municipio y departamento con sus códigos DANE y correo de facturación.
 3. **Ambiente.** Empieza en **pruebas**; pasa a **producción** solo cuando la DIAN te habilite. El ambiente cambia el CUFE, el `ProfileExecutionID` y la URL del QR.
 4. **Resolución de numeración.** Registra la que te dio la DIAN: número, prefijo (hasta 4 caracteres), rango, vigencia y **clave técnica**. La clave se guarda cifrada y no se vuelve a mostrar. Si vienes de otro sistema, indica el siguiente número para no repetir los ya usados. Solo hay una resolución activa: registrar una nueva desactiva la anterior.
-5. **Emitir.** En el detalle de una factura, **Emitir factura electrónica**. Puede hacerlo cualquier rol con escritura (ventas incluido); configurar es solo de dueños y administradores.
+5. **PIN del software y prefijo de notas.** En los mismos datos fiscales: el PIN del software (lo da el proveedor tecnológico o el registro del software en la DIAN; se guarda cifrado y no se vuelve a mostrar) y el prefijo de las notas crédito (por defecto `NC`). Sin PIN no se emiten notas crédito electrónicas.
+6. **Emitir.** En el detalle de una factura, **Emitir factura electrónica**; en el de una nota crédito cuya factura ya es electrónica, **Emitir nota crédito electrónica** con su concepto de corrección. Puede hacerlo cualquier rol con escritura (ventas incluido); configurar es solo de dueños y administradores.
 
-La demo trae todo esto configurado en **pruebas** con la resolución y la clave técnica públicas del set de habilitación de la DIAN (`SETP990000000` a `SETP995000000`).
+La demo trae todo esto configurado en **pruebas** con la resolución y la clave técnica públicas del set de habilitación de la DIAN (`SETP990000000` a `SETP995000000`), un PIN de demostración y una nota crédito electrónica sobre la primera factura.
 
 ## Reglas
 
@@ -43,6 +45,25 @@ CUFE = SHA-384(NumFac + FecFac + HorFac + ValFac + "01" + ValIva + "04" + ValInc
 ```
 
 Fecha `AAAA-MM-DD`, hora `HH:MM:SS-05:00` (hora de Colombia, fija, sin depender de la base de zonas horarias del sistema), valores con punto y dos decimales, `TipoAmbiente` 1 en producción y 2 en pruebas. Con los datos del ejemplo del anexo (factura `323200000129` del 2019-01-16 a las 10:53:10) el resultado es `8bb918b1…5bd9b4`; `TestCufeMatchesDianExample` lo verifica en cada `go test`.
+
+## Nota crédito electrónica
+
+Una factura electrónica no se anula: se corrige con una nota crédito. En Órbita la nota crédito comercial (`POST /documents/{id}/credit-notes`, con devolución al inventario si aplica) se vuelve nota crédito electrónica desde su detalle.
+
+- **Solo sobre una factura electrónica.** El XML es `CreditNote` con `CustomizationID` 20 (nota que referencia una factura electrónica): lleva en `BillingReference` el número, el CUFE y la fecha de la factura. Si la factura no es electrónica, `409`. Tampoco se corrige en producción una factura emitida en pruebas.
+- **Numeración propia.** Las notas no usan resolución: se numeran con el prefijo de la empresa (`NC1`, `NC2`…) bajo bloqueo del perfil, sin huecos ni repetidos, y el número es único entre todos los documentos electrónicos de la empresa.
+- **CUDE.** La misma composición del CUFE con el valor y los impuestos de la nota y, en lugar de la clave técnica, el PIN del software:
+
+  ```
+  CUDE = SHA-384(NumNC + FecNC + HorNC + ValNC + "01" + ValIva + "04" + ValInc + "03" + ValIca
+                 + ValTot + NitOFE + NumAdq + Software-PIN + TipoAmbiente)
+  ```
+
+  Con el ejemplo del anexo (nota `8110007871` del 2019-01-12 a las 07:00:00, PIN `12301`, producción) el resultado es `907e4444…7681168`; `TestCudeMatchesDianExample` lo verifica en cada `go test`.
+- **Concepto de corrección** (`DiscrepancyResponse/ResponseCode`, tabla 13.2.4): 1 devolución parcial, 2 anulación, 3 rebaja o descuento, 4 ajuste de precio, 5 otros. Si no se indica, Órbita usa 2 cuando la nota acredita la factura completa y 1 en otro caso. La descripción es el concepto y el motivo escrito en la nota (la DIAN pide al menos 20 caracteres).
+- **Idempotente y transmitida igual que la factura:** repetir devuelve la misma nota; el proveedor la recibe con su CUDE y se reintenta con `/einvoice/send`.
+
+El ejemplo del CUDE, la tabla de conceptos y la estructura del `CreditNote` se tomaron del anexo técnico que la DIAN publica en su página de documentación técnica (versión 1.8, Resolución 000012 de 2021, <https://www.dian.gov.co/impuestos/factura-electronica/Documents/Anexo-Tecnico-Resolucion-000012-09022021.pdf>, consultado el 31 de diciembre de 2026). Al conectar un proveedor, revisa con él las validaciones del anexo 1.9 vigente.
 
 ## Código QR
 
@@ -67,13 +88,13 @@ Mientras `EINVOICE_PROVIDER=none` (por defecto), nada sale del servidor y la pan
 - [ ] Habilitación en la DIAN superada con el proveedor elegido, y proveedor conectado.
 - [ ] Datos fiscales revisados contra el RUT vigente, ambiente en **producción** y resolución de producción registrada.
 - [ ] Contactos con NIT o cédula correctos; los NIT con su dígito de verificación.
-- [ ] `DATA_ENCRYPTION_KEY` respaldada: si cambia, las claves técnicas guardadas ya no se pueden leer y hay que registrar de nuevo la resolución.
+- [ ] `DATA_ENCRYPTION_KEY` respaldada: si cambia, las claves técnicas y el PIN del software guardados ya no se pueden leer y hay que registrarlos de nuevo.
 - [ ] Términos del servicio actualizados (hoy dicen, con razón, que Órbita no es un sistema de facturación electrónica autorizado) y revisión legal.
 - [ ] Plan de conservación: las facturas electrónicas se guardan el tiempo que exija la ley tributaria (confírmalo con tu contador). Eliminar la empresa en Órbita las borra; exporta antes (`GET /api/tenant/export`).
 
 ## Límites conocidos
 
-- La nota crédito comercial existe (`POST /documents/{id}/credit-notes`), pero todavía no se genera como nota crédito electrónica (`CreditNote` UBL 2.1 con su CUDE). Tampoco hay notas débito, documento soporte, documento equivalente POS ni eventos RADIAN.
+- No hay notas débito, notas crédito sin referencia a factura (`CustomizationID` 22), documento soporte, documento equivalente POS ni eventos RADIAN.
 - Todo impuesto de línea se trata como IVA; no hay INC, ICA ni retenciones.
 - Unidad de medida fija (`94`, unidad) y medio de pago simplificado (contado en efectivo o crédito).
 - El tipo de documento del adquirente se deduce del contacto (NIT o cédula); no hay cédula de extranjería, pasaporte ni NIT de otro país.

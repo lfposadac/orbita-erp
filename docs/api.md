@@ -170,12 +170,12 @@ La parte de Órbita del anexo técnico 1.9 de la DIAN: numeración, CUFE, XML UB
 | `PUT` | `/einvoicing/profile` | `{nit, dv, legal_name, person_type, tax_level_codes, tax_scheme, address, city, city_code, department, department_code, postal_code, phone, email, environment: test\|production}`. Verifica el dígito de verificación y los códigos DANE |
 | `POST` | `/einvoicing/resolutions` | `{resolution_number, prefix, from_number, to_number, next_number?, valid_from, valid_to, technical_key, active?}`. La clave técnica se cifra y nunca se devuelve; la nueva queda activa salvo `active: false` |
 | `PATCH` | `/einvoicing/resolutions/{id}` | `{active}`. Activar una desactiva la anterior |
-| `POST` | `/documents/{id}/einvoice` | Emite la factura electrónica de una factura: número de la resolución activa, CUFE y XML. `201` la primera vez, `200` si ya existía (mismo número y CUFE). `409` sin datos fiscales, sin resolución usable o si la factura está anulada; `400` si el documento del cliente no es válido |
-| `GET` | `/documents/{id}/einvoice` | Número, CUFE, estado, URL del QR, resolución y emisor (lo que pide la representación gráfica) |
+| `POST` | `/documents/{id}/einvoice` | Emite la factura electrónica de una factura: número de la resolución activa, CUFE y XML. Sobre una nota crédito cuya factura ya es electrónica, emite la nota crédito electrónica: prefijo de notas, CUDE con el PIN del software y referencia a la factura; cuerpo opcional `{concept}` (1 a 5, tabla 13.2.4 del anexo). `201` la primera vez, `200` si ya existía (mismo número y CUFE o CUDE). `409` sin datos fiscales, sin resolución usable, sin PIN del software, si la factura de la nota no es electrónica o si el documento está anulado; `400` si el documento del cliente o el concepto no son válidos |
+| `GET` | `/documents/{id}/einvoice` | Tipo (`invoice` o `credit_note`), número, CUFE o CUDE, estado, URL del QR, resolución (facturas), corrección (notas: concepto y factura que corrige) y emisor |
 | `GET` | `/documents/{id}/einvoice/xml` | `{filename, content}` con el XML UBL 2.1 sin firmar |
 | `POST` | `/documents/{id}/einvoice/send` | Reintenta la transmisión con el mismo XML. `409` sin proveedor o si ya se transmitió |
 
-El detalle de una factura (`GET /documents/{id}`) trae `einvoice: {number, cufe, status, environment}` cuando ya es electrónica, y anularla responde `409`: se corrige con una nota crédito.
+El detalle de una factura o una nota crédito (`GET /documents/{id}`) trae `einvoice: {number, cufe, status, environment}` cuando ya es electrónica. Anular una factura electrónica responde `409`: se corrige con una nota crédito.
 
 ## Reportes y asistente
 

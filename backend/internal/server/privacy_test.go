@@ -96,6 +96,11 @@ func TestTenantExportIsOwnerOnlyAndIsolated(t *testing.T) {
 	a, b := e.newTenant(), e.newTenant()
 	e.contact(a, "Cliente de A")
 	e.contact(b, "Cliente de B")
+	// Con datos fiscales, resolución y PIN: sus secretos cifrados tampoco salen.
+	e.einvoiceReady(a, 1, 10)
+	prof := fiscalProfile()
+	prof["software_pin"] = testSoftwarePIN
+	e.expect(e.do("PUT", "/api/einvoicing/profile", a, prof), 200)
 	code, body, _ := e.raw("GET", "/api/tenant/export", a)
 	if code != 200 {
 		t.Fatalf("exportación: %d %s", code, body)
@@ -103,7 +108,7 @@ func TestTenantExportIsOwnerOnlyAndIsolated(t *testing.T) {
 	if !strings.Contains(string(body), "Cliente de A") || strings.Contains(string(body), "Cliente de B") {
 		t.Fatal("la exportación trae solo los datos de la propia empresa")
 	}
-	for _, secret := range []string{"password_hash", "mfa_secret", "token_hash"} {
+	for _, secret := range []string{"password_hash", "mfa_secret", "token_hash", "technical_key", "software_pin"} {
 		if strings.Contains(string(body), secret) {
 			t.Fatalf("la exportación de la empresa no debe incluir %q", secret)
 		}

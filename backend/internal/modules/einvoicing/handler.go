@@ -16,7 +16,10 @@ import (
 
 type Profile struct {
 	profileReq
-	UpdatedAt time.Time `json:"updated_at"`
+	// SoftwarePINSet dice si ya se registró el PIN del software; el PIN no se devuelve.
+	SoftwarePINSet bool      `json:"software_pin_set"`
+	CreditNoteNext int64     `json:"credit_note_next"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 type BillingResolution struct {
@@ -48,12 +51,14 @@ func requireManage(r *http.Request) error {
 }
 
 const profileCols = `nit, dv, legal_name, person_type, tax_level_codes, tax_scheme, address, city, city_code,
-	department, department_code, postal_code, phone, email, environment, updated_at`
+	department, department_code, postal_code, phone, email, environment, credit_note_prefix, software_pin IS NOT NULL,
+	credit_note_next, updated_at`
 
 func scanProfile(row pgx.Row) (*Profile, error) {
 	var p Profile
 	err := row.Scan(&p.NIT, &p.DV, &p.LegalName, &p.PersonType, &p.TaxLevelCodes, &p.TaxScheme, &p.Address, &p.City, &p.CityCode,
-		&p.Department, &p.DepartmentCode, &p.PostalCode, &p.Phone, &p.Email, &p.Environment, &p.UpdatedAt)
+		&p.Department, &p.DepartmentCode, &p.PostalCode, &p.Phone, &p.Email, &p.Environment, &p.CreditNotePrefix, &p.SoftwarePINSet,
+		&p.CreditNoteNext, &p.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -119,25 +124,41 @@ func (h *Handler) saveProfile(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, err)
 		return
 	}
+	// El PIN se cifra como la clave técnica; vacío conserva el que había.
+	var pin []byte
+	if req.SoftwarePIN != "" {
+		sealed, err := h.box.Seal([]byte(req.SoftwarePIN), softwarePINAAD(p.TenantID))
+		if err != nil {
+			h.Fail(w, r, err)
+			return
+		}
+		pin = sealed
+	}
 	_, err := h.DB.Exec(r.Context(), `INSERT INTO einvoice_profiles (tenant_id, nit, dv, legal_name, person_type, tax_level_codes,
-		tax_scheme, address, city, city_code, department, department_code, postal_code, phone, email, environment)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+		tax_scheme, address, city, city_code, department, department_code, postal_code, phone, email, environment,
+		credit_note_prefix, software_pin)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 		ON CONFLICT (tenant_id) DO UPDATE SET nit=$2, dv=$3, legal_name=$4, person_type=$5, tax_level_codes=$6, tax_scheme=$7,
 		address=$8, city=$9, city_code=$10, department=$11, department_code=$12, postal_code=$13, phone=$14, email=$15,
-		environment=$16, updated_at=now()`,
+		environment=$16, credit_note_prefix=$17, software_pin=COALESCE($18, einvoice_profiles.software_pin), updated_at=now()`,
 		p.TenantID, req.NIT, req.DV, req.LegalName, req.PersonType, req.TaxLevelCodes, req.TaxScheme, req.Address, req.City,
-		req.CityCode, req.Department, req.DepartmentCode, req.PostalCode, req.Phone, req.Email, req.Environment)
+		req.CityCode, req.Department, req.DepartmentCode, req.PostalCode, req.Phone, req.Email, req.Environment,
+		req.CreditNotePrefix, pin)
 	if err != nil {
 		h.Fail(w, r, err)
 		return
 	}
 	// La bitácora no guarda datos de la empresa, solo que cambiaron y el ambiente.
-	h.Audit(r.Context(), h.DB, p, "update", "einvoice_profile", "", map[string]string{"environment": req.Environment})
+	h.Audit(r.Context(), h.DB, p, "update", "einvoice_profile", "", map[string]any{"environment": req.Environment,
+		"pin_updated": req.SoftwarePIN != ""})
 	h.getSettings(w, r)
 }
 
 // techKeyAAD ata la clave técnica cifrada a su empresa: copiada a otra fila, no se descifra.
 func techKeyAAD(tenantID string) []byte { return []byte("einvoicing/technical-key:" + tenantID) }
+
+// softwarePINAAD hace lo mismo con el PIN del software.
+func softwarePINAAD(tenantID string) []byte { return []byte("einvoicing/software-pin:" + tenantID) }
 
 func (h *Handler) createResolution(w http.ResponseWriter, r *http.Request) {
 	if err := requireManage(r); err != nil {
@@ -262,34 +283,61 @@ type Issuer struct {
 	Email         string `json:"email"`
 }
 
+// Correction es lo que corrige una nota crédito electrónica.
+type Correction struct {
+	Concept       int    `json:"concept"`
+	InvoiceNumber string `json:"invoice_number"`
+	InvoiceCUFE   string `json:"invoice_cufe"`
+}
+
 type EInvoice struct {
-	DocumentID  string        `json:"document_id"`
-	Number      string        `json:"number"`
-	CUFE        string        `json:"cufe"`
-	Status      string        `json:"status"`
-	Environment string        `json:"environment"`
-	IssuedAt    time.Time     `json:"issued_at"`
-	Provider    string        `json:"provider"`
-	ProviderRef string        `json:"provider_ref"`
-	Message     string        `json:"message"`
-	QRURL       string        `json:"qr_url"`
-	Resolution  ResolutionRef `json:"resolution"`
-	Issuer      *Issuer       `json:"issuer"`
+	DocumentID string `json:"document_id"`
+	// DocType es invoice (factura, con CUFE) o credit_note (nota, con CUDE en cufe).
+	DocType     string    `json:"doc_type"`
+	Number      string    `json:"number"`
+	CUFE        string    `json:"cufe"`
+	Status      string    `json:"status"`
+	Environment string    `json:"environment"`
+	IssuedAt    time.Time `json:"issued_at"`
+	Provider    string    `json:"provider"`
+	ProviderRef string    `json:"provider_ref"`
+	Message     string    `json:"message"`
+	QRURL       string    `json:"qr_url"`
+	// Resolution es la numeración de una factura; las notas no la tienen.
+	Resolution *ResolutionRef `json:"resolution"`
+	Correction *Correction    `json:"correction"`
+	Issuer     *Issuer        `json:"issuer"`
 }
 
 func (h *Handler) load(ctx context.Context, q httpx.Querier, tenantID, docID string) (EInvoice, error) {
 	var e EInvoice
-	var from, to time.Time
-	err := q.QueryRow(ctx, `SELECT e.document_id, e.number, e.cufe, e.status, e.environment, e.issued_at, e.provider, e.provider_ref,
-		e.message, r.resolution_number, r.prefix, r.from_number, r.to_number, r.valid_from, r.valid_to
-		FROM einvoices e JOIN billing_resolutions r ON r.id=e.resolution_id
-		WHERE e.document_id=$1 AND e.tenant_id=$2`, docID, tenantID).Scan(&e.DocumentID, &e.Number, &e.CUFE, &e.Status, &e.Environment,
-		&e.IssuedAt, &e.Provider, &e.ProviderRef, &e.Message, &e.Resolution.Number, &e.Resolution.Prefix, &e.Resolution.FromNumber,
-		&e.Resolution.ToNumber, &from, &to)
+	var res struct {
+		number, prefix *string
+		from, to       *int64
+		validFrom      *time.Time
+		validTo        *time.Time
+	}
+	var concept *int
+	var refNumber, refCUFE *string
+	err := q.QueryRow(ctx, `SELECT e.document_id, e.doc_type, e.number, e.cufe, e.status, e.environment, e.issued_at, e.provider,
+		e.provider_ref, e.message, r.resolution_number, r.prefix, r.from_number, r.to_number, r.valid_from, r.valid_to,
+		e.discrepancy_code, ref.number, ref.cufe
+		FROM einvoices e
+		LEFT JOIN billing_resolutions r ON r.id=e.resolution_id
+		LEFT JOIN einvoices ref ON ref.id=e.reference_id AND ref.tenant_id=e.tenant_id
+		WHERE e.document_id=$1 AND e.tenant_id=$2`, docID, tenantID).Scan(&e.DocumentID, &e.DocType, &e.Number, &e.CUFE, &e.Status,
+		&e.Environment, &e.IssuedAt, &e.Provider, &e.ProviderRef, &e.Message, &res.number, &res.prefix, &res.from, &res.to,
+		&res.validFrom, &res.validTo, &concept, &refNumber, &refCUFE)
 	if err != nil {
 		return e, err
 	}
-	e.Resolution.ValidFrom, e.Resolution.ValidTo = from.Format(time.DateOnly), to.Format(time.DateOnly)
+	if res.number != nil {
+		e.Resolution = &ResolutionRef{Number: *res.number, Prefix: *res.prefix, FromNumber: *res.from, ToNumber: *res.to,
+			ValidFrom: res.validFrom.Format(time.DateOnly), ValidTo: res.validTo.Format(time.DateOnly)}
+	}
+	if concept != nil && refNumber != nil {
+		e.Correction = &Correction{Concept: *concept, InvoiceNumber: *refNumber, InvoiceCUFE: *refCUFE}
+	}
 	e.QRURL = QRURL(e.Environment, e.CUFE)
 	prof, err := h.loadProfile(ctx, q, tenantID)
 	if err != nil {
@@ -322,19 +370,42 @@ func (h *Handler) getXML(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, err)
 		return
 	}
-	var number, content string
-	if err := h.DB.QueryRow(r.Context(), `SELECT number, xml FROM einvoices WHERE document_id=$1 AND tenant_id=$2`,
-		id, httpx.Principal(r).TenantID).Scan(&number, &content); err != nil {
+	var number, docType, content string
+	if err := h.DB.QueryRow(r.Context(), `SELECT number, doc_type, xml FROM einvoices WHERE document_id=$1 AND tenant_id=$2`,
+		id, httpx.Principal(r).TenantID).Scan(&number, &docType, &content); err != nil {
 		h.Fail(w, r, err)
 		return
 	}
+	name := "factura-" + number + ".xml"
+	if docType == "credit_note" {
+		name = "nota-credito-" + number + ".xml"
+	}
 	// JSON y no application/xml: los clientes solo hablan con la API a través
 	// de @orbita/api-client, que maneja la sesión.
-	httpx.JSON(w, http.StatusOK, map[string]string{"filename": "factura-" + number + ".xml", "content": content})
+	httpx.JSON(w, http.StatusOK, map[string]string{"filename": name, "content": content})
 }
 
-// emit convierte una factura de venta en factura electrónica. Es idempotente:
-// si ya existe devuelve la misma, con el mismo número y CUFE.
+// emitData es lo común a facturas y notas: el documento, el emisor, el
+// adquirente y las líneas, leído dentro de la transacción.
+type emitData struct {
+	kind, status, notes, subtotal, tax, total, currency string
+	issue                                               time.Time
+	due                                                 *time.Time
+	prof                                                *Profile
+	buyer                                               Identification
+	customer                                            Party
+	lines                                               []Line
+}
+
+func supplierOf(prof *Profile) Party {
+	return Party{Name: prof.LegalName, ID: Identification{Number: prof.NIT, DV: prof.DV, Type: "31"}, PersonType: prof.PersonType,
+		TaxLevelCodes: prof.TaxLevelCodes, TaxScheme: prof.TaxScheme, Address: prof.Address, City: prof.City, CityCode: prof.CityCode,
+		Department: prof.Department, DepartmentCode: prof.DepartmentCode, PostalCode: prof.PostalCode, Phone: prof.Phone, Email: prof.Email}
+}
+
+// emit convierte una factura de venta en factura electrónica, o una nota
+// crédito en nota crédito electrónica. Es idempotente: si ya existe devuelve
+// la misma, con el mismo número y CUFE o CUDE.
 func (h *Handler) emit(w http.ResponseWriter, r *http.Request) {
 	p := httpx.Principal(r)
 	id, err := httpx.PathID(r)
@@ -342,16 +413,23 @@ func (h *Handler) emit(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, err)
 		return
 	}
+	// Solo las notas leen el cuerpo: el concepto de corrección, opcional.
+	var req struct {
+		Concept *int `json:"concept"`
+	}
+	if r.ContentLength > 0 {
+		if err := httpx.Decode(r, &req); err != nil {
+			h.Fail(w, r, err)
+			return
+		}
+	}
 	created := false
 	var sub Submission
 	err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
-		var d struct {
-			kind, status, notes, contactID, subtotal, tax, total string
-			issue                                                time.Time
-			due                                                  *time.Time
-		}
+		var d emitData
+		var contactID string
 		err := tx.QueryRow(r.Context(), `SELECT kind, status, notes, contact_id, subtotal::text, tax_total::text, total::text, issue_date, due_date
-			FROM documents WHERE id=$1 AND tenant_id=$2 FOR UPDATE`, id, p.TenantID).Scan(&d.kind, &d.status, &d.notes, &d.contactID,
+			FROM documents WHERE id=$1 AND tenant_id=$2 FOR UPDATE`, id, p.TenantID).Scan(&d.kind, &d.status, &d.notes, &contactID,
 			&d.subtotal, &d.tax, &d.total, &d.issue, &d.due)
 		if err != nil {
 			return err
@@ -363,49 +441,24 @@ func (h *Handler) emit(w http.ResponseWriter, r *http.Request) {
 		if err := checkEmittable(d.kind, d.status); err != nil {
 			return err
 		}
-		prof, err := h.loadProfile(r.Context(), tx, p.TenantID)
+		// El perfil se bloquea: numera las notas crédito.
+		d.prof, err = scanProfile(tx.QueryRow(r.Context(), `SELECT `+profileCols+` FROM einvoice_profiles WHERE tenant_id=$1 FOR UPDATE`, p.TenantID))
 		if err != nil {
 			return err
 		}
-		if prof == nil {
-			return httpx.Errf(http.StatusConflict, "completa los datos fiscales de la empresa antes de emitir facturas electrónicas")
-		}
-
-		// La resolución activa se bloquea: dos facturas simultáneas nunca
-		// reciben el mismo número, y la numeración no deja huecos.
-		var res BillingResolution
-		var from, to time.Time
-		var sealed []byte
-		var resID string
-		err = tx.QueryRow(r.Context(), `SELECT id, resolution_number, prefix, from_number, to_number, next_number, valid_from, valid_to, technical_key
-			FROM billing_resolutions WHERE tenant_id=$1 AND active FOR UPDATE`, p.TenantID).Scan(&resID, &res.ResolutionNumber, &res.Prefix,
-			&res.FromNumber, &res.ToNumber, &res.NextNumber, &from, &to, &sealed)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return httpx.Errf(http.StatusConflict, "registra una resolución de numeración de la DIAN antes de emitir facturas electrónicas")
-		}
-		if err != nil {
-			return err
-		}
-		now := h.Now()
-		if err := checkUsable(resolutionState(now.In(colombia), res.FromNumber, res.ToNumber, res.NextNumber, from, to)); err != nil {
-			return err
-		}
-		key, err := h.box.Open(sealed, techKeyAAD(p.TenantID))
-		if err != nil {
-			// Pasa si cambió DATA_ENCRYPTION_KEY: la clave guardada ya no se puede leer.
-			h.Log.Warn("technical key unreadable", "resolution", resID, "err", err)
-			return httpx.Errf(http.StatusConflict, "no se pudo leer la clave técnica de la resolución; regístrala de nuevo")
+		if d.prof == nil {
+			return httpx.Errf(http.StatusConflict, "completa los datos fiscales de la empresa antes de emitir documentos electrónicos")
 		}
 
 		var c struct{ kind, name, taxID, email, phone, city, address string }
 		if err := tx.QueryRow(r.Context(), `SELECT kind, name, tax_id, email, phone, city, address FROM contacts WHERE id=$1 AND tenant_id=$2`,
-			d.contactID, p.TenantID).Scan(&c.kind, &c.name, &c.taxID, &c.email, &c.phone, &c.city, &c.address); err != nil {
+			contactID, p.TenantID).Scan(&c.kind, &c.name, &c.taxID, &c.email, &c.phone, &c.city, &c.address); err != nil {
 			return err
 		}
-		buyer, err := ParseTaxID(c.taxID, c.kind == "company")
-		if err != nil {
+		if d.buyer, err = ParseTaxID(c.taxID, c.kind == "company"); err != nil {
 			return err
 		}
+		d.customer = Party{Name: c.name, ID: d.buyer, PersonType: personType(c.kind), Address: c.address, City: c.city, Phone: c.phone, Email: c.email}
 
 		rows, err := tx.Query(r.Context(), `SELECT l.description, COALESCE(pr.sku,''), l.qty::text, l.unit_price::text, l.discount_pct::text,
 			round(l.qty * l.unit_price, 2)::text, l.line_subtotal::text, l.tax_rate::text, l.line_tax::text
@@ -413,7 +466,7 @@ func (h *Handler) emit(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		lines, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Line, error) {
+		d.lines, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Line, error) {
 			var l Line
 			err := row.Scan(&l.Description, &l.SKU, &l.Qty, &l.UnitPrice, &l.DiscountPct, &l.Gross, &l.Subtotal, &l.TaxRate, &l.Tax)
 			return l, err
@@ -421,45 +474,17 @@ func (h *Handler) emit(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-
-		number := res.Prefix + strconv.FormatInt(res.NextNumber, 10)
-		cufe := Cufe(CufeInput{Number: number, IssuedAt: now, Subtotal: d.subtotal, IVA: d.tax, Total: d.total,
-			IssuerNIT: prof.NIT, BuyerID: buyer.Number, TechKey: string(key), Environment: prof.Environment})
-		local := now.In(colombia)
-		inv := Invoice{
-			Number: number, CUFE: cufe, IssuedAt: local.Format(time.DateOnly), IssuedTime: local.Format("15:04:05-07:00"),
-			Environment: prof.Environment, Notes: d.notes, Lines: lines, Subtotal: d.subtotal, TaxTotal: d.tax, Total: d.total,
-			QR: QRURL(prof.Environment, cufe),
-			Resolution: Resolution{Number: res.ResolutionNumber, Prefix: res.Prefix, From: res.FromNumber, To: res.ToNumber,
-				ValidFrom: from.Format(time.DateOnly), ValidTo: to.Format(time.DateOnly)},
-			Supplier: Party{Name: prof.LegalName, ID: Identification{Number: prof.NIT, DV: prof.DV, Type: "31"}, PersonType: prof.PersonType,
-				TaxLevelCodes: prof.TaxLevelCodes, TaxScheme: prof.TaxScheme, Address: prof.Address, City: prof.City, CityCode: prof.CityCode,
-				Department: prof.Department, DepartmentCode: prof.DepartmentCode, PostalCode: prof.PostalCode, Phone: prof.Phone, Email: prof.Email},
-			Customer: Party{Name: c.name, ID: buyer, PersonType: personType(c.kind), Address: c.address, City: c.city, Phone: c.phone, Email: c.email},
-		}
-		if d.due != nil && d.due.After(d.issue) {
-			inv.Credit, inv.DueDate = true, d.due.Format(time.DateOnly)
-		}
-		if err := tx.QueryRow(r.Context(), `SELECT currency FROM tenants WHERE id=$1`, p.TenantID).Scan(&inv.Currency); err != nil {
-			return err
-		}
-		doc, err := BuildXML(inv)
-		if err != nil {
+		if err := tx.QueryRow(r.Context(), `SELECT currency FROM tenants WHERE id=$1`, p.TenantID).Scan(&d.currency); err != nil {
 			return err
 		}
 
-		if _, err := tx.Exec(r.Context(), `UPDATE billing_resolutions SET next_number=next_number+1 WHERE id=$1`, resID); err != nil {
-			return err
+		if d.kind == "credit_note" {
+			sub, err = h.emitCreditNote(r, tx, id, d, req.Concept)
+		} else {
+			sub, err = h.emitInvoice(r, tx, id, d)
 		}
-		if _, err := tx.Exec(r.Context(), `INSERT INTO einvoices (tenant_id, document_id, resolution_id, number, cufe, environment, issued_at,
-			provider, xml) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, p.TenantID, id, resID, number, cufe, prof.Environment, now,
-			h.provider.Name(), string(doc)); err != nil {
-			return err
-		}
-		h.Audit(r.Context(), tx, p, "emit", "einvoice", id, map[string]string{"number": number, "environment": prof.Environment})
-		created = true
-		sub = Submission{TenantID: p.TenantID, IssuerNIT: prof.NIT, Number: number, CUFE: cufe, Environment: prof.Environment, XML: doc}
-		return nil
+		created = err == nil
+		return err
 	})
 	if err != nil {
 		h.Fail(w, r, err)
@@ -480,6 +505,135 @@ func (h *Handler) emit(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusCreated
 	}
 	httpx.JSON(w, status, e)
+}
+
+func (h *Handler) emitInvoice(r *http.Request, tx pgx.Tx, id string, d emitData) (Submission, error) {
+	p := httpx.Principal(r)
+	// La resolución activa se bloquea: dos facturas simultáneas nunca
+	// reciben el mismo número, y la numeración no deja huecos.
+	var res BillingResolution
+	var from, to time.Time
+	var sealed []byte
+	var resID string
+	err := tx.QueryRow(r.Context(), `SELECT id, resolution_number, prefix, from_number, to_number, next_number, valid_from, valid_to, technical_key
+		FROM billing_resolutions WHERE tenant_id=$1 AND active FOR UPDATE`, p.TenantID).Scan(&resID, &res.ResolutionNumber, &res.Prefix,
+		&res.FromNumber, &res.ToNumber, &res.NextNumber, &from, &to, &sealed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Submission{}, httpx.Errf(http.StatusConflict, "registra una resolución de numeración de la DIAN antes de emitir facturas electrónicas")
+	}
+	if err != nil {
+		return Submission{}, err
+	}
+	now := h.Now()
+	if err := checkUsable(resolutionState(now.In(colombia), res.FromNumber, res.ToNumber, res.NextNumber, from, to)); err != nil {
+		return Submission{}, err
+	}
+	key, err := h.box.Open(sealed, techKeyAAD(p.TenantID))
+	if err != nil {
+		// Pasa si cambió DATA_ENCRYPTION_KEY: la clave guardada ya no se puede leer.
+		h.Log.Warn("technical key unreadable", "resolution", resID, "err", err)
+		return Submission{}, httpx.Errf(http.StatusConflict, "no se pudo leer la clave técnica de la resolución; regístrala de nuevo")
+	}
+
+	prof := d.prof
+	number := res.Prefix + strconv.FormatInt(res.NextNumber, 10)
+	cufe := Cufe(CufeInput{Number: number, IssuedAt: now, Subtotal: d.subtotal, IVA: d.tax, Total: d.total,
+		IssuerNIT: prof.NIT, BuyerID: d.buyer.Number, TechKey: string(key), Environment: prof.Environment})
+	local := now.In(colombia)
+	inv := Invoice{
+		Number: number, CUFE: cufe, IssuedAt: local.Format(time.DateOnly), IssuedTime: local.Format("15:04:05-07:00"),
+		Environment: prof.Environment, Currency: d.currency, Notes: d.notes, Lines: d.lines, Subtotal: d.subtotal, TaxTotal: d.tax,
+		Total: d.total, QR: QRURL(prof.Environment, cufe),
+		Resolution: Resolution{Number: res.ResolutionNumber, Prefix: res.Prefix, From: res.FromNumber, To: res.ToNumber,
+			ValidFrom: from.Format(time.DateOnly), ValidTo: to.Format(time.DateOnly)},
+		Supplier: supplierOf(prof), Customer: d.customer,
+	}
+	if d.due != nil && d.due.After(d.issue) {
+		inv.Credit, inv.DueDate = true, d.due.Format(time.DateOnly)
+	}
+	doc, err := BuildXML(inv)
+	if err != nil {
+		return Submission{}, err
+	}
+	if _, err := tx.Exec(r.Context(), `UPDATE billing_resolutions SET next_number=next_number+1 WHERE id=$1`, resID); err != nil {
+		return Submission{}, err
+	}
+	if _, err := tx.Exec(r.Context(), `INSERT INTO einvoices (tenant_id, document_id, resolution_id, number, cufe, environment, issued_at,
+		provider, xml) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, p.TenantID, id, resID, number, cufe, prof.Environment, now,
+		h.provider.Name(), string(doc)); err != nil {
+		return Submission{}, err
+	}
+	h.Audit(r.Context(), tx, p, "emit", "einvoice", id, map[string]string{"number": number, "environment": prof.Environment})
+	return Submission{TenantID: p.TenantID, IssuerNIT: prof.NIT, Number: number, CUFE: cufe, Environment: prof.Environment, XML: doc}, nil
+}
+
+// emitCreditNote genera la nota crédito electrónica de una nota crédito cuya
+// factura ya es factura electrónica (CustomizationID 20).
+func (h *Handler) emitCreditNote(r *http.Request, tx pgx.Tx, id string, d emitData, requested *int) (Submission, error) {
+	p := httpx.Principal(r)
+	prof := d.prof
+	var ref struct {
+		id, number, cufe, env, total string
+		issued                       time.Time
+	}
+	err := tx.QueryRow(r.Context(), `SELECT e.id, e.number, e.cufe, e.environment, e.issued_at, s.total::text
+		FROM documents n
+		JOIN documents s ON s.id=n.source_id AND s.tenant_id=n.tenant_id
+		JOIN einvoices e ON e.document_id=s.id AND e.tenant_id=s.tenant_id AND e.doc_type='invoice'
+		WHERE n.id=$1 AND n.tenant_id=$2`, id, p.TenantID).Scan(&ref.id, &ref.number, &ref.cufe, &ref.env, &ref.issued, &ref.total)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Submission{}, httpx.Errf(http.StatusConflict, "la factura de esta nota no es factura electrónica: emite primero la factura electrónica")
+	}
+	if err != nil {
+		return Submission{}, err
+	}
+	if ref.env != prof.Environment {
+		return Submission{}, httpx.Errf(http.StatusConflict, "la factura electrónica se emitió en otro ambiente (pruebas o producción) que el actual")
+	}
+	concept, err := creditConcept(requested, d.total, ref.total)
+	if err != nil {
+		return Submission{}, err
+	}
+	var sealed []byte
+	if err := tx.QueryRow(r.Context(), `SELECT software_pin FROM einvoice_profiles WHERE tenant_id=$1`, p.TenantID).Scan(&sealed); err != nil {
+		return Submission{}, err
+	}
+	if sealed == nil {
+		return Submission{}, httpx.Errf(http.StatusConflict, "registra el PIN del software en los datos fiscales antes de emitir notas crédito electrónicas")
+	}
+	pin, err := h.box.Open(sealed, softwarePINAAD(p.TenantID))
+	if err != nil {
+		h.Log.Warn("software pin unreadable", "err", err)
+		return Submission{}, httpx.Errf(http.StatusConflict, "no se pudo leer el PIN del software; regístralo de nuevo")
+	}
+
+	now := h.Now()
+	number := prof.CreditNotePrefix + strconv.FormatInt(prof.CreditNoteNext, 10)
+	cude := Cude(CufeInput{Number: number, IssuedAt: now, Subtotal: d.subtotal, IVA: d.tax, Total: d.total,
+		IssuerNIT: prof.NIT, BuyerID: d.buyer.Number, Environment: prof.Environment}, string(pin))
+	local := now.In(colombia)
+	note := CreditNote{
+		Number: number, CUDE: cude, IssuedAt: local.Format(time.DateOnly), IssuedTime: local.Format("15:04:05-07:00"),
+		Environment: prof.Environment, Currency: d.currency, Concept: concept, Description: creditDescription(concept, d.notes),
+		Supplier: supplierOf(prof), Customer: d.customer, Lines: d.lines,
+		Subtotal: d.subtotal, TaxTotal: d.tax, Total: d.total, QR: QRURL(prof.Environment, cude),
+	}
+	note.Invoice.Number, note.Invoice.CUFE, note.Invoice.IssuedAt = ref.number, ref.cufe, ref.issued.In(colombia).Format(time.DateOnly)
+	doc, err := BuildCreditNoteXML(note)
+	if err != nil {
+		return Submission{}, err
+	}
+	if _, err := tx.Exec(r.Context(), `UPDATE einvoice_profiles SET credit_note_next=credit_note_next+1 WHERE tenant_id=$1`, p.TenantID); err != nil {
+		return Submission{}, err
+	}
+	if _, err := tx.Exec(r.Context(), `INSERT INTO einvoices (tenant_id, document_id, doc_type, reference_id, discrepancy_code, number,
+		cufe, environment, issued_at, provider, xml) VALUES ($1,$2,'credit_note',$3,$4,$5,$6,$7,$8,$9,$10)`, p.TenantID, id, ref.id,
+		concept, number, cude, prof.Environment, now, h.provider.Name(), string(doc)); err != nil {
+		return Submission{}, err
+	}
+	h.Audit(r.Context(), tx, p, "emit", "einvoice", id, map[string]any{"number": number, "environment": prof.Environment,
+		"type": "credit_note", "concept": concept})
+	return Submission{TenantID: p.TenantID, IssuerNIT: prof.NIT, Number: number, CUFE: cude, Environment: prof.Environment, XML: doc}, nil
 }
 
 // transmit envía al proveedor y guarda la respuesta. Sin proveedor no hace nada.

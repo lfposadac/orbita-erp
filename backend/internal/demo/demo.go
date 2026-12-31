@@ -344,8 +344,9 @@ func seed(ctx context.Context, c *client, pool *pgxpool.Pool) {
 	// ---- facturación electrónica, en el ambiente de pruebas de la DIAN con su
 	// resolución y clave técnica públicas del set de habilitación. Las facturas
 	// electrónicas se emiten hoy (el CUFE lleva la fecha y hora de emisión);
-	// una queda sin emitir para probar el botón.
-	c.must("PUT", "/api/einvoicing/profile", obj{
+	// una queda sin emitir para probar el botón. La primera tiene una nota
+	// crédito electrónica (el PIN del software es de demostración).
+	c.must("PUT", "/api/einvoicing/profile", obj{"software_pin": "12345", "credit_note_prefix": "NC",
 		"nit": "901888777", "dv": "3", "legal_name": "Andina Tech Supply S.A.S.", "person_type": 1, "tax_level_codes": "O-13;O-15",
 		"address": "Cra 43A # 7-50, oficina 1201", "city": "Medellín", "city_code": "05001", "department": "Antioquia",
 		"department_code": "05", "postal_code": "050021", "email": "facturacion@andinatech.example", "environment": "test",
@@ -359,6 +360,14 @@ func seed(ctx context.Context, c *client, pool *pgxpool.Pool) {
 		inv := c.must("POST", "/api/documents/"+order["id"].(string)+"/convert", obj{"due_days": 30})
 		if k < 2 {
 			c.must("POST", "/api/documents/"+inv["id"].(string)+"/einvoice", obj{})
+		}
+		if k == 0 {
+			line := inv["lines"].([]any)[0].(map[string]any)
+			nc := c.must("POST", "/api/documents/"+inv["id"].(string)+"/credit-notes", obj{
+				"reason": "Devolución de un equipo por garantía", "restock": true,
+				"lines": []obj{{"line_id": line["id"], "qty": 1}},
+			})
+			c.must("POST", "/api/documents/"+nc["id"].(string)+"/einvoice", obj{})
 		}
 	}
 
