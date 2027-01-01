@@ -1,6 +1,6 @@
 # Facturación electrónica DIAN
 
-Órbita prepara la factura electrónica de venta y la nota crédito electrónica según el anexo técnico 1.9 de la DIAN (Resolución 000165 de 2023). La firma digital y la transmisión las hace un **proveedor tecnológico autorizado**: hasta conectar uno, las facturas quedan generadas, con número, CUFE, XML y QR, pero **sin validez fiscal**. La decisión y sus razones están en el [ADR 0014](adr/0014-facturacion-electronica-dian.md).
+Órbita prepara la factura electrónica de venta y las notas crédito y débito electrónicas según el anexo técnico 1.9 de la DIAN (Resolución 000165 de 2023). La firma digital y la transmisión las hace un **proveedor tecnológico autorizado**: hasta conectar uno, las facturas quedan generadas, con número, CUFE, XML y QR, pero **sin validez fiscal**. La decisión y sus razones están en el [ADR 0014](adr/0014-facturacion-electronica-dian.md).
 
 ## Qué hace Órbita y qué hace el proveedor
 
@@ -10,7 +10,7 @@
 | Resoluciones de numeración con su clave técnica (cifrada) y alertas de agotamiento y vencimiento | Órbita | `POST /api/einvoicing/resolutions` |
 | Número consecutivo sin huecos ni repetidos | Órbita | Bloqueo de la resolución en la emisión |
 | CUFE (SHA-384) | Órbita | `einvoicing.Cufe`, probado con el ejemplo del anexo |
-| Nota crédito electrónica: número, CUDE y XML `CreditNote` | Órbita | `einvoicing.Cude` y `BuildCreditNoteXML` · `POST /api/documents/{id}/einvoice` sobre la nota |
+| Notas crédito y débito electrónicas: número, CUDE y XML `CreditNote` o `DebitNote` | Órbita | `einvoicing.Cude`, `BuildCreditNoteXML` y `BuildDebitNoteXML` · `POST /api/documents/{id}/einvoice` sobre la nota |
 | XML UBL 2.1 con `DianExtensions` | Órbita | `einvoicing.BuildXML` · `GET /api/documents/{id}/einvoice/xml` |
 | Código QR y representación gráfica (impresión o PDF) | Órbita | Detalle de la factura |
 | Firma XAdES-EPES con el certificado digital del emisor | Proveedor | — |
@@ -65,6 +65,16 @@ Una factura electrónica no se anula: se corrige con una nota crédito. En Órbi
 
 El ejemplo del CUDE, la tabla de conceptos y la estructura del `CreditNote` se tomaron del anexo técnico que la DIAN publica en su página de documentación técnica (versión 1.8, Resolución 000012 de 2021, <https://www.dian.gov.co/impuestos/factura-electronica/Documents/Anexo-Tecnico-Resolucion-000012-09022021.pdf>, consultado el 31 de diciembre de 2026). Al conectar un proveedor, revisa con él las validaciones del anexo 1.9 vigente.
 
+## Nota débito electrónica
+
+La nota débito cobra sobre una factura lo que no se facturó: intereses de mora, gastos por cobrar o un mayor valor. En Órbita se crea desde la factura (`POST /documents/{id}/debit-notes`, con líneas nuevas como las de cualquier documento) y es su propia cuenta por cobrar: la factura no cambia, la nota vence con el plazo de la factura contado desde hoy y recibe pagos como una factura. Desde su detalle se vuelve nota débito electrónica.
+
+- **XML `DebitNote`** (anexo técnico, numeral 6.3) con `CustomizationID` 30, nota débito que referencia una factura electrónica (tabla 13.1.5.3), y `ProfileID` «DIAN 2.1: Nota Débito de Factura Electrónica de Venta». A diferencia de la nota crédito no lleva tipo de nota, los totales van en `RequestedMonetaryTotal` y las líneas en `DebitNoteLine` con `DebitedQuantity`. Referencia la factura en `BillingReference` como la nota crédito.
+- **CUDE y numeración:** el mismo CUDE con el PIN del software (numeral 10.1.2) y un consecutivo propio con su prefijo (`ND1`, `ND2`…), aparte del de las notas crédito.
+- **Concepto** (`DiscrepancyResponse/ResponseCode`, tabla 13.2.5): 1 intereses, 2 gastos por cobrar, 3 cambio del valor, 4 otros. Si no se indica, Órbita usa 4; la descripción es el concepto y el motivo escrito en la nota.
+
+La estructura del `DebitNote`, la tabla 13.1.5.3 y la tabla 13.2.5 se tomaron del mismo anexo técnico 1.8 publicado por la DIAN (consultado el 31 de diciembre de 2026).
+
 ## Código QR
 
 Contiene la URL de consulta del documento en la DIAN: `https://catalogo-vpfe.dian.gov.co/document/searchqr?documentkey=<CUFE>` en producción y `catalogo-vpfe-hab` en pruebas. Al escanearlo se llega directo a la validación, que es lo que la DIAN pide verificar. La misma URL va en `sts:QRCode` del XML. Si un proveedor exige el formato largo (NumFac, FecFac, NitFac…), se cambia en `QRURL` y en `BuildXML`.
@@ -94,7 +104,7 @@ Mientras `EINVOICE_PROVIDER=none` (por defecto), nada sale del servidor y la pan
 
 ## Límites conocidos
 
-- No hay notas débito, notas crédito sin referencia a factura (`CustomizationID` 22), documento soporte, documento equivalente POS ni eventos RADIAN.
+- No hay notas crédito ni débito sin referencia a factura (`CustomizationID` 22 y 32), documento soporte, documento equivalente POS ni eventos RADIAN.
 - Todo impuesto de línea se trata como IVA; no hay INC, ICA ni retenciones.
 - Unidad de medida fija (`94`, unidad) y medio de pago simplificado (contado en efectivo o crédito).
 - El tipo de documento del adquirente se deduce del contacto (NIT o cédula); no hay cédula de extranjería, pasaporte ni NIT de otro país.

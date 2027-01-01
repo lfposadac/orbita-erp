@@ -229,4 +229,6 @@ export const en: Record<string, string> = {
   'Acreditada': 'Credited',
   'Notas crédito': 'Credit notes',
   'Emitida': 'Issued',
+  "Notas débito": "Debit notes",
+  "Nota débito": "Debit note",
 }

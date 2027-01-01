@@ -132,6 +132,7 @@ Las listas aceptan `limit` (1–200, por defecto 50) y `offset`. Varias aceptan 
 | `POST` | `/documents/{id}/cancel` | Anula pedido (devuelve stock) o factura sin pagos (el pedido vuelve a facturable) |
 | `POST` | `/documents/{id}/payments` | `{amount, method: transfer\|cash\|card\|other, reference, paid_at}`. No puede superar el saldo (total − pagos − notas crédito). |
 | `POST` | `/documents/{id}/credit-notes` | Nota crédito sobre una factura emitida, con pago parcial o pagada: `{reason, restock, lines: [{line_id, qty}]}`. Acredita cantidades de las líneas con su mismo precio, descuento e IVA, sin superar lo facturado menos lo ya acreditado; con `restock` la mercancía vuelve al inventario. Responde la nota (`NC-00001`); la factura queda `partial`, `paid` o `credited`, y un saldo negativo es a favor del cliente. Las ventas de los reportes restan las notas en su fecha. |
+| `POST` | `/documents/{id}/debit-notes` | Nota débito sobre una factura emitida, con pago parcial o pagada: `{reason, lines: [{description, qty, unit_price, tax_rate}]}` (o `product_id`). Cobra intereses, gastos o un mayor valor sin cambiar la factura. Responde la nota (`ND-00001`), que es su propia cuenta por cobrar: vence con el plazo de la factura contado desde hoy, recibe pagos (`/payments`) y suma en ventas, cartera y vencidas. |
 
 Las líneas aceptan `product_id` (completa descripción, precio e IVA desde el producto si no se envían) o una línea libre con `description` y `unit_price`:
 

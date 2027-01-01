@@ -11,7 +11,8 @@ import { EInvoiceBlock, EmitEInvoiceButton } from '../einvoicing/EInvoiceSection
 
 const methodLabel = (): Record<string, string> => ({ transfer: t('Transferencia'), cash: t('Efectivo'), card: t('Tarjeta'), other: t('Otro') })
 const backLabel = (kind: string) =>
-  kind === 'invoice' ? t('Volver a facturas') : kind === 'order' ? t('Volver a pedidos') : kind === 'credit_note' ? t('Volver a notas crédito') : t('Volver a cotizaciones')
+  kind === 'invoice' ? t('Volver a facturas') : kind === 'order' ? t('Volver a pedidos') : kind === 'credit_note' ? t('Volver a notas crédito')
+    : kind === 'debit_note' ? t('Volver a notas débito') : t('Volver a cotizaciones')
 
 export default function DocumentDetailPage() {
   const { id = '' } = useParams()
@@ -21,6 +22,7 @@ export default function DocumentDetailPage() {
   const toast = useToast()
   const [paying, setPaying] = useState(false)
   const [crediting, setCrediting] = useState(false)
+  const [debiting, setDebiting] = useState(false)
 
   const { data: d, error, isLoading } = useQuery({ queryKey: ['documents', 'one', id], queryFn: () => api.get<SalesDocument>(`/documents/${id}`) })
 
@@ -45,6 +47,8 @@ export default function DocumentDetailPage() {
   const run = (path: string, ok: string, body?: unknown) => action.mutate({ path, ok, body })
   const busy = action.isPending
   const editable = d.kind === 'quote' && (d.status === 'draft' || d.status === 'sent')
+  // Facturas y notas débito se cobran: tienen saldo y pagos.
+  const receivable = d.kind === 'invoice' || d.kind === 'debit_note'
 
   return (
     <div className="stack">
@@ -98,11 +102,16 @@ export default function DocumentDetailPage() {
               </button>
             )}
             {d.kind === 'invoice' && ['issued', 'partial', 'paid'].includes(d.status) && (
-              <button className="btn" onClick={() => setCrediting(true)}>
-                {t('Nota crédito')}
-              </button>
+              <>
+                <button className="btn" onClick={() => setCrediting(true)}>
+                  {t('Nota crédito')}
+                </button>
+                <button className="btn" onClick={() => setDebiting(true)}>
+                  {t('Nota débito')}
+                </button>
+              </>
             )}
-            {d.kind === 'invoice' && ['issued', 'partial'].includes(d.status) && (
+            {receivable && ['issued', 'partial'].includes(d.status) && (
               <button className="btn primary" onClick={() => setPaying(true)}>
                 {t('Registrar pago')}
               </button>
@@ -136,7 +145,7 @@ export default function DocumentDetailPage() {
             <div className="small muted">{t('Emitida el {date}', { date: date(d.issue_date) })}</div>
             {d.due_date && (
               <div className="small muted">
-                {d.kind === 'invoice' ? t('Vence') : d.kind === 'quote' ? t('Válida hasta') : t('Entrega')} {date(d.due_date)}
+                {receivable ? t('Vence') : d.kind === 'quote' ? t('Válida hasta') : t('Entrega')} {date(d.due_date)}
               </div>
             )}
             <div className="small muted">{t('Vendedor: {name}', { name: d.owner_name })}</div>
@@ -182,7 +191,7 @@ export default function DocumentDetailPage() {
           <div><span>{t('Subtotal')}</span><span>{money(d.subtotal)}</span></div>
           <div><span>{t('IVA')}</span><span>{money(d.tax_total)}</span></div>
           <div className="grand"><span>{t('Total')}</span><span>{money(d.total)}</span></div>
-          {d.kind === 'invoice' && (d.paid_total > 0 || d.credited_total > 0) && (
+          {receivable && (d.paid_total > 0 || d.credited_total > 0) && (
             <>
               {d.paid_total > 0 && <div className="muted"><span>{t('Pagado')}</span><span>{money(d.paid_total)}</span></div>}
               {d.credited_total > 0 && <div className="muted"><span>{t('Notas crédito')}</span><span>{money(d.credited_total)}</span></div>}
@@ -196,14 +205,14 @@ export default function DocumentDetailPage() {
         </div>
         {d.notes && (
           <p className="small" style={{ marginTop: 20, whiteSpace: 'pre-wrap' }}>
-            {d.kind === 'credit_note' && <strong>{t('Motivo:')} </strong>}
+            {(d.kind === 'credit_note' || d.kind === 'debit_note') && <strong>{t('Motivo:')} </strong>}
             {d.notes}
           </p>
         )}
         <EInvoiceBlock doc={d} />
       </article>
 
-      {d.kind === 'invoice' && d.payments && d.payments.length > 0 && (
+      {receivable && d.payments && d.payments.length > 0 && (
         <section className="panel no-print">
           <div className="panel-head"><h2>{t('Pagos recibidos')}</h2></div>
           <ul className="panel-list">
@@ -222,6 +231,7 @@ export default function DocumentDetailPage() {
 
       {paying && <PaymentForm doc={d} onClose={() => setPaying(false)} onDone={refresh} />}
       {crediting && <CreditNoteForm doc={d} onClose={() => setCrediting(false)} onDone={refresh} />}
+      {debiting && <DebitNoteForm doc={d} onClose={() => setDebiting(false)} onDone={refresh} />}
     </div>
   )
 }
@@ -343,6 +353,100 @@ function CreditNoteForm(props: { doc: SalesDocument; onClose: () => void; onDone
           <span>{t('Devolver la mercancía al inventario')}</span>
         </label>
         <p className="small muted">{t('Precios, descuentos e IVA salen de la factura; el total lo calcula Órbita al emitir.')}</p>
+      </div>
+    </Modal>
+  )
+}
+
+type DebitLine = { description: string; qty: string; unit_price: string; tax_rate: string }
+const emptyDebitLine = (): DebitLine => ({ description: '', qty: '1', unit_price: '', tax_rate: '0' })
+
+// DebitNoteForm cobra sobre la factura lo que no se facturó: intereses de
+// mora, un flete, un mayor valor. La factura no cambia; la nota es otra cuenta
+// por cobrar con el mismo plazo de la factura.
+function DebitNoteForm(props: { doc: SalesDocument; onClose: () => void; onDone: () => void }) {
+  const toast = useToast()
+  const nav = useNavigate()
+  const [lines, setLines] = useState<DebitLine[]>([emptyDebitLine()])
+  const [reason, setReason] = useState('')
+  const valid = lines.every((l) => l.description.trim() && Number(l.qty) > 0 && l.unit_price !== '' && Number(l.unit_price) >= 0)
+  const set = (i: number, k: keyof DebitLine, v: string) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)))
+  const save = useMutation({
+    mutationFn: () =>
+      api.post<SalesDocument>(`/documents/${props.doc.id}/debit-notes`, {
+        reason,
+        lines: lines.map((l) => ({ description: l.description.trim(), qty: Number(l.qty), unit_price: Number(l.unit_price), tax_rate: Number(l.tax_rate) })),
+      }),
+    onSuccess: (nd) => {
+      props.onDone()
+      toast(t('Nota débito {number} emitida', { number: nd.number }))
+      props.onClose()
+      nav(`/ventas/${nd.id}`)
+    },
+  })
+  return (
+    <Modal
+      open
+      onClose={props.onClose}
+      title={t('Nota débito sobre {number}', { number: props.doc.number })}
+      footer={
+        <>
+          <button className="btn" onClick={props.onClose}>{t('Cancelar')}</button>
+          <button className="btn primary" disabled={save.isPending || !valid || reason.trim().length < 5} onClick={() => save.mutate()}>
+            {t('Emitir nota débito')}
+          </button>
+        </>
+      }
+    >
+      <div className="stack">
+        <ErrorBox error={save.error} />
+        <table>
+          <thead>
+            <tr>
+              <th>{t('Concepto')}</th>
+              <th className="num">{t('Cant.')}</th>
+              <th className="num">{t('Precio')}</th>
+              <th className="num">{t('IVA %')}</th>
+              <th><span className="sr-only">{t('Quitar')}</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l, i) => (
+              <tr key={i}>
+                <td>
+                  <input className="input" value={l.description} maxLength={500} aria-label={t('Concepto de la línea {n}', { n: i + 1 })}
+                    placeholder={t('Intereses de mora, flete…')} onChange={(e) => set(i, 'description', e.target.value)} />
+                </td>
+                <td className="num">
+                  <input className="input num" type="number" min={0} step="any" value={l.qty} style={{ maxWidth: 80 }}
+                    aria-label={t('Cantidad de la línea {n}', { n: i + 1 })} onChange={(e) => set(i, 'qty', e.target.value)} />
+                </td>
+                <td className="num">
+                  <input className="input num" type="number" min={0} step="any" value={l.unit_price} style={{ maxWidth: 130 }}
+                    aria-label={t('Precio de la línea {n}', { n: i + 1 })} onChange={(e) => set(i, 'unit_price', e.target.value)} />
+                </td>
+                <td className="num">
+                  <input className="input num" type="number" min={0} max={100} step="any" value={l.tax_rate} style={{ maxWidth: 80 }}
+                    aria-label={t('IVA de la línea {n}', { n: i + 1 })} onChange={(e) => set(i, 'tax_rate', e.target.value)} />
+                </td>
+                <td>
+                  {lines.length > 1 && (
+                    <button className="btn small" aria-label={t('Quitar la línea {n}', { n: i + 1 })} onClick={() => setLines(lines.filter((_, j) => j !== i))}>
+                      {t('Quitar')}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div>
+          <button className="btn small" onClick={() => setLines([...lines, emptyDebitLine()])}>{t('Agregar línea')}</button>
+        </div>
+        <Field label={t('Motivo')} hint={t('Queda escrito en la nota: intereses por mora, gastos de envío, mayor valor acordado…')}>
+          <textarea className="input" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+        </Field>
+        <p className="small muted">{t('La factura no cambia: la nota débito es otra cuenta por cobrar, con el plazo de la factura contado desde hoy.')}</p>
       </div>
     </Modal>
   )

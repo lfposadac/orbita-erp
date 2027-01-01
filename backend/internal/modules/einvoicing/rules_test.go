@@ -177,3 +177,20 @@ func TestCreditConcept(t *testing.T) {
 	assert.Equal(t, "Corrección de la factura electrónica: Otros", creditDescription(5, ""))
 	assert.Equal(t, "Otros. Motivo: error", creditDescription(5, "error"))
 }
+
+func TestDebitConcept(t *testing.T) {
+	c, err := debitConcept(nil)
+	require.NoError(t, err)
+	assert.Equal(t, 4, c, "sin concepto: otros")
+	for _, ok := range []int{1, 2, 3, 4} {
+		c, err := debitConcept(&ok)
+		require.NoError(t, err)
+		assert.Equal(t, ok, c)
+	}
+	for _, bad := range []int{0, 5, -1} {
+		_, err := debitConcept(&bad)
+		assert.Error(t, err)
+	}
+	assert.GreaterOrEqual(t, len([]rune(debitDescription(4, ""))), 20)
+	assert.Contains(t, debitDescription(2, "flete"), "Gastos por cobrar. Motivo: flete")
+}

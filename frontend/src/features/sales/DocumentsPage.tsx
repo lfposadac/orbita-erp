@@ -31,6 +31,12 @@ const statusOptions = (): Record<string, { value: string; label: string }[]> => 
     { value: 'credited', label: t('Acreditadas') },
   ],
   credit_note: [],
+  debit_note: [
+    { value: '', label: t('Todas') },
+    { value: 'issued', label: t('Pendientes') },
+    { value: 'overdue', label: t('Vencidas') },
+    { value: 'paid', label: t('Pagadas') },
+  ],
 })
 
 export default function DocumentsPage() {
@@ -69,6 +75,7 @@ export default function DocumentsPage() {
             { value: 'order', label: t('Pedidos') },
             { value: 'invoice', label: t('Facturas') },
             { value: 'credit_note', label: t('Notas crédito') },
+            { value: 'debit_note', label: t('Notas débito') },
           ]}
         />
         {(statusOptions()[kind] ?? []).length > 0 && (

@@ -146,7 +146,7 @@ var exportTables = map[string]string{
 	// Sin el PIN del software ni la clave técnica: van cifrados con la clave del
 	// servidor y no le sirven a nadie fuera de él.
 	"einvoice_profiles": `SELECT tenant_id, nit, dv, legal_name, person_type, tax_level_codes, tax_scheme, address, city, city_code,
-		department, department_code, postal_code, phone, email, environment, credit_note_prefix, credit_note_next, updated_at
+		department, department_code, postal_code, phone, email, environment, credit_note_prefix, credit_note_next, debit_note_prefix, debit_note_next, updated_at
 		FROM einvoice_profiles WHERE tenant_id=$1`,
 	"billing_resolutions": `SELECT id, resolution_number, prefix, from_number, to_number, next_number, valid_from, valid_to, active, created_at
 		FROM billing_resolutions WHERE tenant_id=$1`,

@@ -25,6 +25,9 @@ const (
 	KindInvoice = "invoice"
 	// KindCreditNote corrige una factura: devolución, descuento posterior o error.
 	KindCreditNote = "credit_note"
+	// KindDebitNote cobra sobre una factura lo que no se facturó: intereses,
+	// gastos o un mayor valor. Es su propia cuenta por cobrar.
+	KindDebitNote = "debit_note"
 
 	StatusDraft     = "draft"
 	StatusSent      = "sent"
@@ -55,7 +58,7 @@ const (
 	maxPaymentRefLn = 120
 )
 
-var docPrefix = map[string]string{KindQuote: "COT", KindOrder: "PED", KindInvoice: "FAC", KindCreditNote: "NC"}
+var docPrefix = map[string]string{KindQuote: "COT", KindOrder: "PED", KindInvoice: "FAC", KindCreditNote: "NC", KindDebitNote: "ND"}
 
 // docNumber da el consecutivo visible: COT-00001, PED-00042, FAC-01234, NC-00007.
 func docNumber(kind string, n int) string {
@@ -242,10 +245,13 @@ func normalizePayment(amount float64, method string) (float64, string, error) {
 	return amount, method, nil
 }
 
-// checkPayable: solo las facturas emitidas o con pago parcial reciben pagos.
+// receivable: lo que se cobra al cliente, facturas y notas débito.
+func receivable(kind string) bool { return kind == KindInvoice || kind == KindDebitNote }
+
+// checkPayable: solo las facturas y notas débito emitidas o con pago parcial reciben pagos.
 func checkPayable(kind, status string) error {
-	if kind != KindInvoice || (status != StatusIssued && status != StatusPartial) {
-		return httpx.Errf(http.StatusConflict, "solo se registran pagos en facturas pendientes")
+	if !receivable(kind) || (status != StatusIssued && status != StatusPartial) {
+		return httpx.Errf(http.StatusConflict, "solo se registran pagos en facturas y notas débito pendientes")
 	}
 	return nil
 }
@@ -345,4 +351,29 @@ func invoiceStatusAfter(total, paid, credited float64) string {
 	default:
 		return StatusIssued
 	}
+}
+
+// ---------- notas débito ----------
+
+// checkDebitable: una nota débito se hace sobre una factura vigente. Una
+// anulada no existe y una acreditada por completo quedó en cero.
+func checkDebitable(kind, status, number string) error {
+	if kind != KindInvoice {
+		return httpx.Errf(http.StatusConflict, "solo las facturas reciben notas débito")
+	}
+	switch status {
+	case StatusIssued, StatusPartial, StatusPaid:
+		return nil
+	default:
+		return httpx.Errf(http.StatusConflict, fmt.Sprintf("la factura %s (%s) no admite notas débito", number, status))
+	}
+}
+
+// checkDebitReason: el motivo queda en la nota y es obligatorio.
+func checkDebitReason(reason string) (string, error) {
+	reason = strings.TrimSpace(reason)
+	if n := utf8.RuneCountInString(reason); n < minCreditReason || n > maxCreditReason {
+		return "", httpx.Errf(http.StatusBadRequest, "escribe el motivo de la nota débito (entre 5 y 500 caracteres)")
+	}
+	return reason, nil
 }

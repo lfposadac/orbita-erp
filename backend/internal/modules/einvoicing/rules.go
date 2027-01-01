@@ -45,6 +45,8 @@ type profileReq struct {
 	Environment    string `json:"environment"`
 	// CreditNotePrefix numera las notas crédito electrónicas (NC1, NC2…).
 	CreditNotePrefix string `json:"credit_note_prefix"`
+	// DebitNotePrefix numera las notas débito electrónicas (ND1, ND2…).
+	DebitNotePrefix string `json:"debit_note_prefix"`
 	// SoftwarePIN es el PIN del software ante la DIAN, para el CUDE de las
 	// notas. Solo se recibe: vacío conserva el guardado y nunca se devuelve.
 	SoftwarePIN string `json:"software_pin,omitempty"`
@@ -63,9 +65,13 @@ func normalizeProfile(p *profileReq) error {
 	p.Phone = httpx.Trim(p.Phone, 40)
 	p.Email = strings.TrimSpace(p.Email)
 	p.CreditNotePrefix = strings.ToUpper(strings.TrimSpace(p.CreditNotePrefix))
+	p.DebitNotePrefix = strings.ToUpper(strings.TrimSpace(p.DebitNotePrefix))
 	p.SoftwarePIN = strings.TrimSpace(p.SoftwarePIN)
 	if p.CreditNotePrefix == "" {
 		p.CreditNotePrefix = "NC"
+	}
+	if p.DebitNotePrefix == "" {
+		p.DebitNotePrefix = "ND"
 	}
 	if p.TaxLevelCodes == "" {
 		p.TaxLevelCodes = "R-99-PN"
@@ -97,6 +103,8 @@ func normalizeProfile(p *profileReq) error {
 		return httpx.Errf(http.StatusBadRequest, "el ambiente debe ser test o production")
 	case !prefixRe.MatchString(p.CreditNotePrefix):
 		return httpx.Errf(http.StatusBadRequest, "el prefijo de las notas crédito tiene máximo 4 letras o números")
+	case !prefixRe.MatchString(p.DebitNotePrefix):
+		return httpx.Errf(http.StatusBadRequest, "el prefijo de las notas débito tiene máximo 4 letras o números")
 	case p.SoftwarePIN != "" && !softwarePINRe.MatchString(p.SoftwarePIN):
 		return httpx.Errf(http.StatusBadRequest, "el PIN del software no es válido")
 	}
@@ -186,8 +194,8 @@ func checkUsable(s ResolutionState) error {
 	return nil
 }
 
-// checkEmittable: solo una factura vigente o una nota crédito se vuelven
-// documento electrónico.
+// checkEmittable: solo una factura vigente o una nota crédito o débito se
+// vuelven documento electrónico.
 func checkEmittable(kind, status string) error {
 	if kind == "credit_note" {
 		if status != "issued" {
@@ -195,8 +203,14 @@ func checkEmittable(kind, status string) error {
 		}
 		return nil
 	}
+	if kind == "debit_note" {
+		if status == "void" {
+			return httpx.Errf(http.StatusConflict, "la nota débito está anulada")
+		}
+		return nil
+	}
 	if kind != "invoice" {
-		return httpx.Errf(http.StatusConflict, "solo las facturas y las notas crédito se emiten como documento electrónico")
+		return httpx.Errf(http.StatusConflict, "solo las facturas y las notas crédito y débito se emiten como documento electrónico")
 	}
 	if status == "credited" {
 		return httpx.Errf(http.StatusConflict, "la factura quedó acreditada por completo con notas crédito")
@@ -241,6 +255,39 @@ func creditDescription(concept int, reason string) string {
 	}
 	if utf8.RuneCountInString(d) < 20 {
 		d = "Corrección de la factura electrónica: " + d
+	}
+	return httpx.Trim(d, 5000)
+}
+
+// Conceptos de corrección de una nota débito (anexo técnico, tabla 13.2.5).
+var debitConcepts = map[int]string{
+	1: "Intereses",
+	2: "Gastos por cobrar",
+	3: "Cambio del valor",
+	4: "Otros",
+}
+
+// debitConcept: el pedido o, si no viene, 4 (otros); el motivo de la nota
+// queda en la descripción.
+func debitConcept(requested *int) (int, error) {
+	if requested == nil {
+		return 4, nil
+	}
+	if _, ok := debitConcepts[*requested]; !ok {
+		return 0, httpx.Errf(http.StatusBadRequest, "el concepto de una nota débito debe ser 1, 2, 3 o 4")
+	}
+	return *requested, nil
+}
+
+// debitDescription es la descripción de la nota débito: el concepto y el
+// motivo. Entre 20 y 5000 caracteres, como la de la nota crédito.
+func debitDescription(concept int, reason string) string {
+	d := debitConcepts[concept]
+	if reason = strings.TrimSpace(reason); reason != "" {
+		d += ". Motivo: " + reason
+	}
+	if utf8.RuneCountInString(d) < 20 {
+		d = "Cobro adicional sobre la factura electrónica: " + d
 	}
 	return httpx.Trim(d, 5000)
 }

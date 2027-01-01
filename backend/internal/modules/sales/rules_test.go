@@ -222,7 +222,7 @@ func TestDocumentLifecycle(t *testing.T) {
 			if tc.want.payable {
 				assert.NoError(t, checkPayable(tc.kind, tc.status))
 			} else {
-				requireAPIError(t, checkPayable(tc.kind, tc.status), http.StatusConflict, "solo se registran pagos en facturas pendientes")
+				requireAPIError(t, checkPayable(tc.kind, tc.status), http.StatusConflict, "solo se registran pagos en facturas y notas débito pendientes")
 			}
 		})
 	}
@@ -422,4 +422,23 @@ func TestInvoiceStatusAfter(t *testing.T) {
 			assert.Equal(t, tc.want, invoiceStatusAfter(tc.total, tc.paid, tc.credited))
 		})
 	}
+}
+
+func TestCheckDebitable(t *testing.T) {
+	for _, st := range []string{StatusIssued, StatusPartial, StatusPaid} {
+		assert.NoError(t, checkDebitable(KindInvoice, st, "FAC-00001"))
+	}
+	for _, st := range []string{StatusVoid, StatusCredited} {
+		assert.Error(t, checkDebitable(KindInvoice, st, "FAC-00001"))
+	}
+	assert.Error(t, checkDebitable(KindOrder, StatusConfirmed, "PED-00001"))
+	assert.Error(t, checkDebitable(KindCreditNote, StatusIssued, "NC-00001"))
+	_, err := checkDebitReason("  ")
+	assert.Error(t, err)
+	r, err := checkDebitReason("  Intereses de mora  ")
+	require.NoError(t, err)
+	assert.Equal(t, "Intereses de mora", r)
+	// La nota débito se cobra como una factura.
+	assert.NoError(t, checkPayable(KindDebitNote, StatusIssued))
+	assert.Error(t, checkPayable(KindDebitNote, StatusPaid))
 }

@@ -345,7 +345,8 @@ func seed(ctx context.Context, c *client, pool *pgxpool.Pool) {
 	// resolución y clave técnica públicas del set de habilitación. Las facturas
 	// electrónicas se emiten hoy (el CUFE lleva la fecha y hora de emisión);
 	// una queda sin emitir para probar el botón. La primera tiene una nota
-	// crédito electrónica (el PIN del software es de demostración).
+	// crédito electrónica y la segunda una nota débito electrónica por
+	// intereses (el PIN del software es de demostración).
 	c.must("PUT", "/api/einvoicing/profile", obj{"software_pin": "12345", "credit_note_prefix": "NC",
 		"nit": "901888777", "dv": "3", "legal_name": "Andina Tech Supply S.A.S.", "person_type": 1, "tax_level_codes": "O-13;O-15",
 		"address": "Cra 43A # 7-50, oficina 1201", "city": "Medellín", "city_code": "05001", "department": "Antioquia",
@@ -368,6 +369,13 @@ func seed(ctx context.Context, c *client, pool *pgxpool.Pool) {
 				"lines": []obj{{"line_id": line["id"], "qty": 1}},
 			})
 			c.must("POST", "/api/documents/"+nc["id"].(string)+"/einvoice", obj{})
+		}
+		if k == 1 {
+			nd := c.must("POST", "/api/documents/"+inv["id"].(string)+"/debit-notes", obj{
+				"reason": "Intereses por pago fuera de plazo",
+				"lines":  []obj{{"description": "Intereses de mora", "qty": 1, "unit_price": 38500, "tax_rate": 0}},
+			})
+			c.must("POST", "/api/documents/"+nd["id"].(string)+"/einvoice", obj{"concept": 1})
 		}
 	}
 

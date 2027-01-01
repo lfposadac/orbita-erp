@@ -21,6 +21,7 @@ export default function Ventas() {
     order: [{ value: '', label: t('Todos') }, { value: 'confirmed', label: t('Por facturar') }],
     invoice: [{ value: '', label: t('Todas') }, { value: 'overdue', label: t('Vencidas') }, { value: 'partial', label: t('Pago parcial') }, { value: 'paid', label: t('Pagadas') }],
     credit_note: [],
+    debit_note: [{ value: '', label: t('Todas') }, { value: 'overdue', label: t('Vencidas') }, { value: 'paid', label: t('Pagadas') }],
   }
   return (
     <Screen refreshing={list.isRefetching} onRefresh={list.refetch}>
@@ -30,7 +31,7 @@ export default function Ventas() {
           setKind(k)
           setStatus('')
         }}
-        options={[{ value: 'quote', label: t('Cotizaciones') }, { value: 'order', label: t('Pedidos') }, { value: 'invoice', label: t('Facturas') }, { value: 'credit_note', label: t('Notas crédito') }]}
+        options={[{ value: 'quote', label: t('Cotizaciones') }, { value: 'order', label: t('Pedidos') }, { value: 'invoice', label: t('Facturas') }, { value: 'credit_note', label: t('Notas crédito') }, { value: 'debit_note', label: t('Notas débito') }]}
       />
       {statuses[kind].length > 0 && <Chips value={status} onChange={setStatus} options={statuses[kind]} />}
       <ErrorText error={list.error} />

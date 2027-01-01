@@ -35,7 +35,7 @@ Ambas usan la API Go real en Render. Entra con **demo@orbita.dev** / **demo-orbi
 | --- | --- |
 | **CRM** | Contactos (empresas y personas), pipeline kanban con arrastrar y soltar, probabilidad por etapa, actividades (llamadas, reuniones, tareas, notas) |
 | **Ventas** | Cotización → pedido → factura sin volver a digitar, numeración consecutiva por empresa, descuentos e IVA por línea, pagos parciales, cartera vencida, impresión/PDF |
-| **Facturación electrónica DIAN** | Resoluciones de numeración con alertas, CUFE (SHA-384), XML UBL 2.1 del anexo 1.9, código QR y representación gráfica; nota crédito electrónica con CUDE que referencia la factura; la firma y el envío van por un proveedor tecnológico conectable |
+| **Facturación electrónica DIAN** | Resoluciones de numeración con alertas, CUFE (SHA-384), XML UBL 2.1 del anexo 1.9, código QR y representación gráfica; notas crédito y débito electrónicas con CUDE que referencian la factura; la firma y el envío van por un proveedor tecnológico conectable |
 | **Compras** | Órdenes de compra a proveedores, recepción parcial o total que suma inventario y recalcula el costo promedio ponderado |
 | **Inventario** | Catálogo con costo y margen, stock que se descuenta al confirmar pedidos, ajustes con motivo, kardex de movimientos, alertas de stock mínimo |
 | **Análisis** | Tablero con ventas por mes, cartera, pipeline ponderado, tasa de cierre, productos más vendidos |
@@ -178,7 +178,7 @@ Modelo de amenazas (STRIDE), controles y limitaciones conocidas: [docs/security.
 | [Desarrollo](docs/development.md) | Entorno local, pruebas, convenciones, cómo agregar un módulo |
 | [Decisiones (ADR)](docs/adr/) | Por qué se eligió cada pieza importante |
 | [Skills para agentes](docs/skills.md) | Skills de IA instaladas en el repo y cómo usarlas |
-| [Roadmap](docs/roadmap.md) | Lo que sigue: proveedor tecnológico DIAN y notas crédito, envío por correo, multi-bodega… |
+| [Roadmap](docs/roadmap.md) | Lo que sigue: proveedor tecnológico DIAN, cola de transmisión, envío por correo, multi-bodega… |
 
 ## Trabajar con agentes de IA
 

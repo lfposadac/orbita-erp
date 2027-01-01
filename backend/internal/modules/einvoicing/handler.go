@@ -19,6 +19,7 @@ type Profile struct {
 	// SoftwarePINSet dice si ya se registró el PIN del software; el PIN no se devuelve.
 	SoftwarePINSet bool      `json:"software_pin_set"`
 	CreditNoteNext int64     `json:"credit_note_next"`
+	DebitNoteNext  int64     `json:"debit_note_next"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
@@ -52,13 +53,13 @@ func requireManage(r *http.Request) error {
 
 const profileCols = `nit, dv, legal_name, person_type, tax_level_codes, tax_scheme, address, city, city_code,
 	department, department_code, postal_code, phone, email, environment, credit_note_prefix, software_pin IS NOT NULL,
-	credit_note_next, updated_at`
+	credit_note_next, debit_note_prefix, debit_note_next, updated_at`
 
 func scanProfile(row pgx.Row) (*Profile, error) {
 	var p Profile
 	err := row.Scan(&p.NIT, &p.DV, &p.LegalName, &p.PersonType, &p.TaxLevelCodes, &p.TaxScheme, &p.Address, &p.City, &p.CityCode,
 		&p.Department, &p.DepartmentCode, &p.PostalCode, &p.Phone, &p.Email, &p.Environment, &p.CreditNotePrefix, &p.SoftwarePINSet,
-		&p.CreditNoteNext, &p.UpdatedAt)
+		&p.CreditNoteNext, &p.DebitNotePrefix, &p.DebitNoteNext, &p.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -136,14 +137,15 @@ func (h *Handler) saveProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err := h.DB.Exec(r.Context(), `INSERT INTO einvoice_profiles (tenant_id, nit, dv, legal_name, person_type, tax_level_codes,
 		tax_scheme, address, city, city_code, department, department_code, postal_code, phone, email, environment,
-		credit_note_prefix, software_pin)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+		credit_note_prefix, software_pin, debit_note_prefix)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 		ON CONFLICT (tenant_id) DO UPDATE SET nit=$2, dv=$3, legal_name=$4, person_type=$5, tax_level_codes=$6, tax_scheme=$7,
 		address=$8, city=$9, city_code=$10, department=$11, department_code=$12, postal_code=$13, phone=$14, email=$15,
-		environment=$16, credit_note_prefix=$17, software_pin=COALESCE($18, einvoice_profiles.software_pin), updated_at=now()`,
+		environment=$16, credit_note_prefix=$17, software_pin=COALESCE($18, einvoice_profiles.software_pin),
+		debit_note_prefix=$19, updated_at=now()`,
 		p.TenantID, req.NIT, req.DV, req.LegalName, req.PersonType, req.TaxLevelCodes, req.TaxScheme, req.Address, req.City,
 		req.CityCode, req.Department, req.DepartmentCode, req.PostalCode, req.Phone, req.Email, req.Environment,
-		req.CreditNotePrefix, pin)
+		req.CreditNotePrefix, pin, req.DebitNotePrefix)
 	if err != nil {
 		h.Fail(w, r, err)
 		return
@@ -283,7 +285,7 @@ type Issuer struct {
 	Email         string `json:"email"`
 }
 
-// Correction es lo que corrige una nota crédito electrónica.
+// Correction es la factura electrónica que corrige una nota crédito o débito.
 type Correction struct {
 	Concept       int    `json:"concept"`
 	InvoiceNumber string `json:"invoice_number"`
@@ -292,7 +294,7 @@ type Correction struct {
 
 type EInvoice struct {
 	DocumentID string `json:"document_id"`
-	// DocType es invoice (factura, con CUFE) o credit_note (nota, con CUDE en cufe).
+	// DocType es invoice (factura, con CUFE), credit_note o debit_note (notas, con CUDE en cufe).
 	DocType     string    `json:"doc_type"`
 	Number      string    `json:"number"`
 	CUFE        string    `json:"cufe"`
@@ -377,8 +379,11 @@ func (h *Handler) getXML(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := "factura-" + number + ".xml"
-	if docType == "credit_note" {
+	switch docType {
+	case "credit_note":
 		name = "nota-credito-" + number + ".xml"
+	case "debit_note":
+		name = "nota-debito-" + number + ".xml"
 	}
 	// JSON y no application/xml: los clientes solo hablan con la API a través
 	// de @orbita/api-client, que maneja la sesión.
@@ -478,8 +483,8 @@ func (h *Handler) emit(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
-		if d.kind == "credit_note" {
-			sub, err = h.emitCreditNote(r, tx, id, d, req.Concept)
+		if d.kind == "credit_note" || d.kind == "debit_note" {
+			sub, err = h.emitNote(r, tx, id, d, req.Concept)
 		} else {
 			sub, err = h.emitInvoice(r, tx, id, d)
 		}
@@ -567,11 +572,12 @@ func (h *Handler) emitInvoice(r *http.Request, tx pgx.Tx, id string, d emitData)
 	return Submission{TenantID: p.TenantID, IssuerNIT: prof.NIT, Number: number, CUFE: cufe, Environment: prof.Environment, XML: doc}, nil
 }
 
-// emitCreditNote genera la nota crédito electrónica de una nota crédito cuya
-// factura ya es factura electrónica (CustomizationID 20).
-func (h *Handler) emitCreditNote(r *http.Request, tx pgx.Tx, id string, d emitData, requested *int) (Submission, error) {
+// emitNote genera la nota electrónica de una nota crédito (CustomizationID 20)
+// o débito (CustomizationID 30) cuya factura ya es factura electrónica.
+func (h *Handler) emitNote(r *http.Request, tx pgx.Tx, id string, d emitData, requested *int) (Submission, error) {
 	p := httpx.Principal(r)
 	prof := d.prof
+	debit := d.kind == "debit_note"
 	var ref struct {
 		id, number, cufe, env, total string
 		issued                       time.Time
@@ -590,7 +596,12 @@ func (h *Handler) emitCreditNote(r *http.Request, tx pgx.Tx, id string, d emitDa
 	if ref.env != prof.Environment {
 		return Submission{}, httpx.Errf(http.StatusConflict, "la factura electrónica se emitió en otro ambiente (pruebas o producción) que el actual")
 	}
-	concept, err := creditConcept(requested, d.total, ref.total)
+	var concept int
+	if debit {
+		concept, err = debitConcept(requested)
+	} else {
+		concept, err = creditConcept(requested, d.total, ref.total)
+	}
 	if err != nil {
 		return Submission{}, err
 	}
@@ -599,7 +610,7 @@ func (h *Handler) emitCreditNote(r *http.Request, tx pgx.Tx, id string, d emitDa
 		return Submission{}, err
 	}
 	if sealed == nil {
-		return Submission{}, httpx.Errf(http.StatusConflict, "registra el PIN del software en los datos fiscales antes de emitir notas crédito electrónicas")
+		return Submission{}, httpx.Errf(http.StatusConflict, "registra el PIN del software en los datos fiscales antes de emitir notas electrónicas")
 	}
 	pin, err := h.box.Open(sealed, softwarePINAAD(p.TenantID))
 	if err != nil {
@@ -609,30 +620,40 @@ func (h *Handler) emitCreditNote(r *http.Request, tx pgx.Tx, id string, d emitDa
 
 	now := h.Now()
 	number := prof.CreditNotePrefix + strconv.FormatInt(prof.CreditNoteNext, 10)
+	description := creditDescription(concept, d.notes)
+	if debit {
+		number = prof.DebitNotePrefix + strconv.FormatInt(prof.DebitNoteNext, 10)
+		description = debitDescription(concept, d.notes)
+	}
 	cude := Cude(CufeInput{Number: number, IssuedAt: now, Subtotal: d.subtotal, IVA: d.tax, Total: d.total,
 		IssuerNIT: prof.NIT, BuyerID: d.buyer.Number, Environment: prof.Environment}, string(pin))
 	local := now.In(colombia)
-	note := CreditNote{
+	note := Note{
 		Number: number, CUDE: cude, IssuedAt: local.Format(time.DateOnly), IssuedTime: local.Format("15:04:05-07:00"),
-		Environment: prof.Environment, Currency: d.currency, Concept: concept, Description: creditDescription(concept, d.notes),
+		Environment: prof.Environment, Currency: d.currency, Concept: concept, Description: description,
 		Supplier: supplierOf(prof), Customer: d.customer, Lines: d.lines,
 		Subtotal: d.subtotal, TaxTotal: d.tax, Total: d.total, QR: QRURL(prof.Environment, cude),
 	}
 	note.Invoice.Number, note.Invoice.CUFE, note.Invoice.IssuedAt = ref.number, ref.cufe, ref.issued.In(colombia).Format(time.DateOnly)
-	doc, err := BuildCreditNoteXML(note)
+	build, counter := BuildCreditNoteXML, "credit_note_next"
+	if debit {
+		build, counter = BuildDebitNoteXML, "debit_note_next"
+	}
+	doc, err := build(note)
 	if err != nil {
 		return Submission{}, err
 	}
-	if _, err := tx.Exec(r.Context(), `UPDATE einvoice_profiles SET credit_note_next=credit_note_next+1 WHERE tenant_id=$1`, p.TenantID); err != nil {
+	// counter es una de dos columnas fijas, nunca dato del cliente.
+	if _, err := tx.Exec(r.Context(), `UPDATE einvoice_profiles SET `+counter+`=`+counter+`+1 WHERE tenant_id=$1`, p.TenantID); err != nil {
 		return Submission{}, err
 	}
 	if _, err := tx.Exec(r.Context(), `INSERT INTO einvoices (tenant_id, document_id, doc_type, reference_id, discrepancy_code, number,
-		cufe, environment, issued_at, provider, xml) VALUES ($1,$2,'credit_note',$3,$4,$5,$6,$7,$8,$9,$10)`, p.TenantID, id, ref.id,
+		cufe, environment, issued_at, provider, xml) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, p.TenantID, id, d.kind, ref.id,
 		concept, number, cude, prof.Environment, now, h.provider.Name(), string(doc)); err != nil {
 		return Submission{}, err
 	}
 	h.Audit(r.Context(), tx, p, "emit", "einvoice", id, map[string]any{"number": number, "environment": prof.Environment,
-		"type": "credit_note", "concept": concept})
+		"type": d.kind, "concept": concept})
 	return Submission{TenantID: p.TenantID, IssuerNIT: prof.NIT, Number: number, CUFE: cude, Environment: prof.Environment, XML: doc}, nil
 }
 

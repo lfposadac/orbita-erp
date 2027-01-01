@@ -74,7 +74,7 @@ export function today(): string {
 
 // Etiquetas de estados y tipos. Son funciones (no objetos) para que tomen el
 // idioma activo en cada render.
-const docKinds = (): Record<string, string> => ({ quote: t('Cotización'), order: t('Pedido'), invoice: t('Factura'), credit_note: t('Nota crédito') })
+const docKinds = (): Record<string, string> => ({ quote: t('Cotización'), order: t('Pedido'), invoice: t('Factura'), credit_note: t('Nota crédito'), debit_note: t('Nota débito') })
 const statuses = (): Record<string, string> => ({
   draft: t('Borrador'),
   sent: t('Enviada'),

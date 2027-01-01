@@ -13,7 +13,17 @@ const emittable = (d: SalesDocument) => d.kind === 'invoice' && ['issued', 'part
 
 /** Conceptos de corrección de una nota crédito (anexo técnico de la DIAN, tabla 13.2.4). */
 const CONCEPTS = [1, 2, 3, 4, 5]
-function conceptLabel(n: number): string {
+/** Conceptos de una nota débito (tabla 13.2.5). */
+const DEBIT_CONCEPTS = [1, 2, 3, 4]
+function conceptLabel(n: number, debit = false): string {
+  if (debit) {
+    switch (n) {
+      case 1: return t('Intereses')
+      case 2: return t('Gastos por cobrar')
+      case 3: return t('Cambio del valor')
+      default: return t('Otros')
+    }
+  }
   switch (n) {
     case 1: return t('Devolución parcial')
     case 2: return t('Anulación de la factura')
@@ -23,12 +33,13 @@ function conceptLabel(n: number): string {
   }
 }
 
-/** Botón para emitir el documento electrónico de una factura o una nota crédito que todavía no lo tiene. */
+/** Botón para emitir el documento electrónico de una factura o una nota crédito o débito que todavía no lo tiene. */
 export function EmitEInvoiceButton({ doc }: { doc: SalesDocument }) {
   const { can } = useAuth()
   const qc = useQueryClient()
   const toast = useToast()
-  const note = doc.kind === 'credit_note'
+  const debit = doc.kind === 'debit_note'
+  const note = doc.kind === 'credit_note' || debit
   // La nota se vuelve electrónica solo si su factura ya lo es.
   const { data: source } = useQuery({
     queryKey: ['documents', 'one', doc.source_id],
@@ -36,27 +47,28 @@ export function EmitEInvoiceButton({ doc }: { doc: SalesDocument }) {
     enabled: note && !doc.einvoice && !!doc.source_id,
   })
   const [concept, setConcept] = useState<number | null>(null)
-  const suggested = source && Math.abs(doc.total - source.total) < 0.005 ? 2 : 1
+  const suggested = debit ? 4 : source && Math.abs(doc.total - source.total) < 0.005 ? 2 : 1
   const emit = useMutation({
     mutationFn: () => api.post<EInvoice>(`/documents/${doc.id}/einvoice`, note ? { concept: concept ?? suggested } : undefined),
     onSuccess: (e) => {
       qc.invalidateQueries({ queryKey: ['documents'] })
       qc.invalidateQueries({ queryKey: ['einvoice', doc.id] })
-      toast(note ? t('Nota crédito electrónica {number} generada', { number: e.number }) : t('Factura electrónica {number} generada', { number: e.number }))
+      toast(debit ? t('Nota débito electrónica {number} generada', { number: e.number })
+        : note ? t('Nota crédito electrónica {number} generada', { number: e.number }) : t('Factura electrónica {number} generada', { number: e.number }))
     },
     onError: (e) => toast(e.message, 'error'),
   })
   if (!can.write || doc.einvoice) return null
   if (note) {
-    if (doc.status !== 'issued' || !source?.einvoice) return null
+    if ((debit ? doc.status === 'void' : doc.status !== 'issued') || !source?.einvoice) return null
     return (
       <span className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
         <select className="input" style={{ width: 'auto' }} aria-label={t('Concepto de corrección')} value={concept ?? suggested}
           onChange={(e) => setConcept(Number(e.target.value))}>
-          {CONCEPTS.map((k) => <option key={k} value={k}>{conceptLabel(k)}</option>)}
+          {(debit ? DEBIT_CONCEPTS : CONCEPTS).map((k) => <option key={k} value={k}>{conceptLabel(k, debit)}</option>)}
         </select>
         <button className="btn" disabled={emit.isPending} onClick={() => emit.mutate()}>
-          {emit.isPending ? t('Generando…') : t('Emitir nota crédito electrónica')}
+          {emit.isPending ? t('Generando…') : debit ? t('Emitir nota débito electrónica') : t('Emitir nota crédito electrónica')}
         </button>
       </span>
     )
@@ -110,13 +122,15 @@ export function EInvoiceBlock({ doc }: { doc: SalesDocument }) {
   if (!e) return null
   const r = e.resolution
   const c = e.correction
-  const note = e.doc_type === 'credit_note'
+  const debit = e.doc_type === 'debit_note'
+  const note = e.doc_type === 'credit_note' || debit
+  const title = debit ? t('Nota débito electrónica') : note ? t('Nota crédito electrónica') : t('Factura electrónica de venta')
   return (
-    <section className="einvoice" aria-label={note ? t('Nota crédito electrónica') : t('Factura electrónica')}>
+    <section className="einvoice" aria-label={note ? title : t('Factura electrónica')}>
       <QrCode value={e.qr_url} label={note ? t('Código QR para consultar la nota en la DIAN') : t('Código QR para consultar la factura en la DIAN')} />
       <div className="einvoice-data">
         <div className="row" style={{ gap: 8 }}>
-          <strong>{note ? t('Nota crédito electrónica') : t('Factura electrónica de venta')} {e.number}</strong>
+          <strong>{title} {e.number}</strong>
           <span className="no-print"><EInvoiceBadge status={e.status} /></span>
           {e.environment === 'test' && <span className="badge amber">{t('Ambiente de pruebas: sin validez fiscal')}</span>}
         </div>
@@ -136,7 +150,9 @@ export function EInvoiceBlock({ doc }: { doc: SalesDocument }) {
         )}
         {c && (
           <div className="small muted">
-            {t('Corrige la factura electrónica {number} ({concept}).', { number: c.invoice_number, concept: conceptLabel(c.concept) })}
+            {debit
+              ? t('Cobra sobre la factura electrónica {number} ({concept}).', { number: c.invoice_number, concept: conceptLabel(c.concept, true) })
+              : t('Corrige la factura electrónica {number} ({concept}).', { number: c.invoice_number, concept: conceptLabel(c.concept) })}
             {' '}<span className="muted">{t('CUFE')}</span> <span className="mono cufe" translate="no">{c.invoice_cufe}</span>
           </div>
         )}

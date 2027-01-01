@@ -20,7 +20,7 @@ const invoiceValid = `d.kind='invoice' AND d.status NOT IN ('void')`
 // Las ventas netas restan las notas crédito en su propia fecha: salesDocs las
 // incluye y sgn les da signo negativo.
 const (
-	salesDocs = `((d.kind='invoice' AND d.status <> 'void') OR d.kind='credit_note')`
+	salesDocs = `((d.kind IN ('invoice','debit_note') AND d.status <> 'void') OR d.kind='credit_note')`
 	sgn       = `(CASE WHEN d.kind='credit_note' THEN -1 ELSE 1 END)`
 )
 
@@ -161,7 +161,7 @@ func OverdueInvoices(ctx context.Context, q httpx.Querier, tenantID string, limi
 	rows, err := q.Query(ctx, `SELECT d.id, d.number, c.name, to_char(d.due_date,'YYYY-MM-DD'), (current_date - d.due_date),
 		(d.total - d.paid_total - d.credited_total)::float8
 		FROM documents d JOIN contacts c ON c.id=d.contact_id
-		WHERE d.tenant_id=$1 AND d.kind='invoice' AND d.status IN ('issued','partial') AND d.due_date < current_date
+		WHERE d.tenant_id=$1 AND d.kind IN ('invoice','debit_note') AND d.status IN ('issued','partial') AND d.due_date < current_date
 		ORDER BY d.due_date LIMIT $2`, tenantID, limit)
 	if err != nil {
 		return nil, err
@@ -211,7 +211,7 @@ type CustomerSummary struct {
 func Customers(ctx context.Context, q httpx.Querier, tenantID, search string, limit int) ([]CustomerSummary, error) {
 	rows, err := q.Query(ctx, `SELECT c.id, c.name,
 		COALESCE((SELECT sum(`+sgn+`*d.total) FROM documents d WHERE d.contact_id=c.id AND `+salesDocs+`),0)::float8,
-		COALESCE((SELECT sum(total-paid_total-credited_total) FROM documents d WHERE d.contact_id=c.id AND d.kind='invoice' AND d.status IN ('issued','partial')),0)::float8,
+		COALESCE((SELECT sum(total-paid_total-credited_total) FROM documents d WHERE d.contact_id=c.id AND d.kind IN ('invoice','debit_note') AND d.status IN ('issued','partial')),0)::float8,
 		(SELECT count(*) FROM documents d WHERE d.contact_id=c.id AND `+invoiceValid+`),
 		(SELECT to_char(max(issue_date),'YYYY-MM-DD') FROM documents d WHERE d.contact_id=c.id AND `+invoiceValid+`),
 		(SELECT count(*) FROM deals x JOIN pipeline_stages s ON s.id=x.stage_id WHERE x.contact_id=c.id AND NOT s.is_won AND NOT s.is_lost),
@@ -306,7 +306,7 @@ func (h *Handler) buildDashboard(ctx context.Context, tenantID string) (Dashboar
 		COALESCE(sum(total-paid_total-credited_total) FILTER (WHERE status IN ('issued','partial')),0)::float8,
 		COALESCE(sum(total-paid_total-credited_total) FILTER (WHERE status IN ('issued','partial') AND due_date < current_date),0)::float8,
 		count(*) FILTER (WHERE status IN ('issued','partial') AND due_date < current_date)
-		FROM documents WHERE tenant_id=$1 AND kind='invoice' AND status IN ('issued','partial')`, tenantID).
+		FROM documents WHERE tenant_id=$1 AND kind IN ('invoice','debit_note') AND status IN ('issued','partial')`, tenantID).
 			Scan(&out.KPIs.Receivable, &out.KPIs.OverdueAmount, &out.KPIs.OverdueCount)
 	})
 	g.Go(func() error {

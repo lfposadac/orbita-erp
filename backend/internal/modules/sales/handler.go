@@ -87,7 +87,7 @@ type EInvoiceRef struct {
 const docSelect = `SELECT d.id, d.kind, d.number, d.status, d.contact_id, c.name, c.tax_id, d.source_id,
 	to_char(d.issue_date,'YYYY-MM-DD'), to_char(d.due_date,'YYYY-MM-DD'), d.notes,
 	d.subtotal::float8, d.tax_total::float8, d.total::float8, d.paid_total::float8, d.credited_total::float8,
-	(d.kind='invoice' AND d.status IN ('issued','partial') AND d.due_date < current_date),
+	(d.kind IN ('invoice','debit_note') AND d.status IN ('issued','partial') AND d.due_date < current_date),
 	COALESCE(u.name,''), d.created_at
 	FROM documents d JOIN contacts c ON c.id=d.contact_id LEFT JOIN users u ON u.id=d.owner_id `
 
@@ -120,7 +120,7 @@ func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request) {
 		WHERE d.tenant_id=$1 AND ($2='' OR d.kind=$2) AND ($3='' OR d.status=$3)
 		  AND ($4='' OR d.number ILIKE '%'||$4||'%' OR c.name ILIKE '%'||$4||'%')
 		  AND ($5='' OR d.contact_id::text=$5)
-		  AND (NOT $6 OR (d.kind='invoice' AND d.status IN ('issued','partial') AND d.due_date < current_date))
+		  AND (NOT $6 OR (d.kind IN ('invoice','debit_note') AND d.status IN ('issued','partial') AND d.due_date < current_date))
 		ORDER BY d.issue_date DESC, d.created_at DESC LIMIT $7 OFFSET $8`,
 		p.TenantID, kind, status, q, contact, overdue, limit, offset)
 	if err != nil {
@@ -178,7 +178,7 @@ func (h *Handler) loadDocument(ctx context.Context, q httpx.Querier, tenantID, i
 		err := row.Scan(&x.ID, &x.Kind, &x.Number, &x.Status)
 		return x, err
 	})
-	if err != nil || (d.Kind != KindInvoice && d.Kind != KindCreditNote) {
+	if err != nil || (d.Kind != KindInvoice && d.Kind != KindCreditNote && d.Kind != KindDebitNote) {
 		return d, err
 	}
 	var e EInvoiceRef
@@ -729,6 +729,68 @@ func (h *Handler) createCreditNote(w http.ResponseWriter, r *http.Request) {
 		}
 		h.Audit(r.Context(), tx, p, "create", KindCreditNote, ncID, map[string]any{"number": num, "invoice": number, "restock": req.Restock})
 		doc, err = h.loadDocument(r.Context(), tx, p.TenantID, ncID)
+		return err
+	})
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, doc)
+}
+
+// createDebitNote cobra sobre una factura lo que no se facturó: intereses,
+// gastos por cobrar o un mayor valor. Las líneas son nuevas (como en una
+// cotización) y la nota queda como su propia cuenta por cobrar, con el mismo
+// plazo de la factura contado desde hoy. La factura no cambia.
+func (h *Handler) createDebitNote(w http.ResponseWriter, r *http.Request) {
+	p := httpx.Principal(r)
+	id, err := httpx.PathID(r)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	var req struct {
+		Reason string    `json:"reason"`
+		Lines  []lineReq `json:"lines"`
+	}
+	if err := httpx.Decode(r, &req); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	reason, err := checkDebitReason(req.Reason)
+	if err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	if err := prepareLines(r.Context(), h.DB, p.TenantID, h.TenantTax(r.Context(), p.TenantID), req.Lines); err != nil {
+		h.Fail(w, r, err)
+		return
+	}
+	var doc Document
+	err = pgx.BeginFunc(r.Context(), h.DB, func(tx pgx.Tx) error {
+		kind, status, number, err := lockDoc(r.Context(), tx, p.TenantID, id)
+		if err != nil {
+			return err
+		}
+		if err := checkDebitable(kind, status, number); err != nil {
+			return err
+		}
+		num, err := nextNumber(r.Context(), tx, p.TenantID, KindDebitNote)
+		if err != nil {
+			return err
+		}
+		var ndID string
+		if err := tx.QueryRow(r.Context(), `INSERT INTO documents(tenant_id,kind,number,status,contact_id,source_id,issue_date,due_date,notes,owner_id)
+			SELECT tenant_id,$3,$4,$5,contact_id,id,current_date,current_date + GREATEST(COALESCE(due_date - issue_date, 0), 0),$6,$7
+			FROM documents WHERE id=$1 AND tenant_id=$2 RETURNING id`,
+			id, p.TenantID, KindDebitNote, num, StatusIssued, reason, p.UserID).Scan(&ndID); err != nil {
+			return err
+		}
+		if err := insertLines(r.Context(), tx, ndID, req.Lines); err != nil {
+			return err
+		}
+		h.Audit(r.Context(), tx, p, "create", KindDebitNote, ndID, map[string]any{"number": num, "invoice": number})
+		doc, err = h.loadDocument(r.Context(), tx, p.TenantID, ndID)
 		return err
 	})
 	if err != nil {

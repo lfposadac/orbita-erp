@@ -11,6 +11,7 @@ const blankProfile: EInvoiceProfile = {
   nit: '', dv: '', legal_name: '', person_type: 1, tax_level_codes: 'R-99-PN', tax_scheme: '01', address: '', city: '',
   city_code: '', department: '', department_code: '', postal_code: '', phone: '', email: '', environment: 'test',
   credit_note_prefix: 'NC',
+  debit_note_prefix: 'ND',
 }
 
 /** Ajustes → Facturación electrónica (solo owner y admin). */
@@ -112,10 +113,14 @@ function ProfileForm({ initial }: { initial: EInvoiceProfile & { software_pin_se
           <input className="input mono" maxLength={4} value={p.credit_note_prefix ?? ''}
             onChange={(e) => set('credit_note_prefix', e.target.value.toUpperCase())} />
         </Field>
+        <Field label={t('Prefijo de las notas débito')} hint={t('Hasta 4 caracteres, con su propio consecutivo.')}>
+          <input className="input mono" maxLength={4} value={p.debit_note_prefix ?? ''}
+            onChange={(e) => set('debit_note_prefix', e.target.value.toUpperCase())} />
+        </Field>
         <Field label={t('PIN del software')}
           hint={initial.software_pin_set
             ? t('Ya está registrado. Escribe uno solo si cambió; se guarda cifrado y no se vuelve a mostrar.')
-            : t('Lo da tu proveedor tecnológico o el registro del software en la DIAN. Se usa en el CUDE de las notas crédito; se guarda cifrado.')}>
+            : t('Lo da tu proveedor tecnológico o el registro del software en la DIAN. Se usa en el CUDE de las notas crédito y débito; se guarda cifrado.')}>
           <input className="input mono" type="password" autoComplete="off" value={p.software_pin ?? ''}
             placeholder={initial.software_pin_set ? '••••••' : ''} onChange={(e) => set('software_pin', e.target.value)} />
         </Field>

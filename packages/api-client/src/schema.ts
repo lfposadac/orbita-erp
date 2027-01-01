@@ -702,6 +702,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{id}/debit-notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cobra sobre una factura lo que no se facturó con una nota débito
+         * @description Intereses, gastos por cobrar o un mayor valor, con líneas nuevas como las de cualquier documento. La factura no cambia: la nota es su propia cuenta por cobrar, con el plazo de la factura contado desde hoy, y recibe pagos como una factura. Solo sobre facturas emitidas, con pago parcial o pagadas. Responde la nota débito.
+         */
+        post: operations["createDebitNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/purchases": {
         parameters: {
             query?: never;
@@ -877,7 +899,7 @@ export interface paths {
         };
         get: operations["getEInvoice"];
         put?: never;
-        /** @description Convierte la factura en factura electrónica: toma el siguiente número de la resolución activa (bajo bloqueo, sin huecos), calcula el CUFE y genera el XML. Sobre una nota crédito cuya factura ya es electrónica, genera la nota crédito electrónica: numera con el prefijo de notas, calcula el CUDE con el PIN del software y referencia la factura. Idempotente: si ya existe devuelve la misma con 200. Si hay proveedor configurado, la transmite. */
+        /** @description Convierte la factura en factura electrónica: toma el siguiente número de la resolución activa (bajo bloqueo, sin huecos), calcula el CUFE y genera el XML. Sobre una nota crédito o débito cuya factura ya es electrónica, genera la nota electrónica (CreditNote o DebitNote): numera con el prefijo de ese tipo de nota, calcula el CUDE con el PIN del software y referencia la factura. Idempotente: si ya existe devuelve la misma con 200. Si hay proveedor configurado, la transmite. */
         post: operations["emitEInvoice"];
         delete?: never;
         options?: never;
@@ -1033,6 +1055,8 @@ export interface components {
             environment?: components["schemas"]["EInvoiceEnvironment"];
             /** @description Prefijo de las notas crédito electrónicas. Por defecto NC. */
             credit_note_prefix?: string;
+            /** @description Prefijo de las notas débito electrónicas. Por defecto ND. */
+            debit_note_prefix?: string;
             /** @description PIN del software ante la DIAN, para el CUDE de las notas. Se guarda cifrado y nunca se devuelve; vacío conserva el actual. */
             software_pin?: string;
         };
@@ -1040,6 +1064,8 @@ export interface components {
             software_pin_set: boolean;
             /** @description Siguiente consecutivo de las notas crédito electrónicas. */
             credit_note_next: number;
+            /** @description Siguiente consecutivo de las notas débito electrónicas. */
+            debit_note_next: number;
             /** Format: date-time */
             updated_at: string;
         };
@@ -1102,7 +1128,7 @@ export interface components {
             /** Format: uuid */
             document_id: string;
             /** @enum {string} */
-            doc_type: "invoice" | "credit_note";
+            doc_type: "invoice" | "credit_note" | "debit_note";
             number: string;
             /** @description SHA-384 en hexadecimal (96 caracteres): el CUFE de una factura o el CUDE de una nota. */
             cufe: string;
@@ -1229,7 +1255,7 @@ export interface components {
          * @description Las facturas salen de un pedido y las notas crédito de una factura; a mano solo se crean cotizaciones y pedidos.
          * @enum {string}
          */
-        DocKind: "quote" | "order" | "invoice" | "credit_note";
+        DocKind: "quote" | "order" | "invoice" | "credit_note" | "debit_note";
         Me: {
             /** Format: uuid */
             id: string;
@@ -2964,6 +2990,30 @@ export interface operations {
             409: components["responses"]["Error"];
         };
     };
+    createDebitNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                    lines: components["schemas"]["LineRequest"][];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Document"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     listPurchases: {
         parameters: {
             query?: {
@@ -3195,7 +3245,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description Solo notas crédito. Concepto de corrección de la DIAN (1 devolución parcial, 2 anulación, 3 rebaja o descuento, 4 ajuste de precio, 5 otros). Por defecto 2 si la nota acredita la factura completa y 1 si no.
+                     * @description Solo notas. Concepto de corrección de la DIAN. Nota crédito (tabla 13.2.4): 1 devolución parcial, 2 anulación, 3 rebaja o descuento, 4 ajuste de precio, 5 otros; por defecto 2 si la nota acredita la factura completa y 1 si no. Nota débito (tabla 13.2.5): 1 intereses, 2 gastos por cobrar, 3 cambio del valor, 4 otros; por defecto 4.
                      * @enum {integer}
                      */
                     concept?: 1 | 2 | 3 | 4 | 5;
