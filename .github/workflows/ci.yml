@@ -37,6 +37,8 @@ jobs:
       - name: Pruebas (unitarias + integración)
         env:
           TEST_DATABASE_URL: postgres://orbita:orbita@localhost:5432/orbita_test?sslmode=disable
+          # La zona de producción: la base corre en UTC y la API en Colombia.
+          TZ: America/Bogota
         run: go test -race -count=1 -timeout 20m -coverprofile=coverage.out ./...
       - name: gosec (SAST)
         run: go run github.com/securego/gosec/v2/cmd/gosec@latest -quiet ./...

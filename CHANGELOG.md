@@ -21,6 +21,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 - Los NIT de los clientes y proveedores de la demo tienen dígitos de verificación válidos.
 
 ### Corregido
+- Entre las 7 p. m. y la medianoche de Colombia los documentos salían emitidos con la fecha del día siguiente y los reportes del día no los contaban: la base corría en UTC y la API en `America/Bogota`. La sesión de PostgreSQL usa ahora la zona de `TZ`, y el CI corre las pruebas con esa zona.
 - Las validaciones de cantidades, precios, descuentos, IVA y ajustes de inventario rechazan NaN e infinitos (encontrado con fuzzing; JSON no los transporta, pero cada capa valida por su cuenta).
 - `httpx.Trim` ya no deja un espacio final cuando el corte cae justo después de uno.
 

@@ -6,6 +6,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,6 +50,15 @@ func Open(ctx context.Context, url string, opts Options) (*pgxpool.Pool, error) 
 	if _, set := params["idle_in_transaction_session_timeout"]; !set {
 		params["idle_in_transaction_session_timeout"] = strconv.FormatInt(DefaultIdleInTxTimeout.Milliseconds(), 10)
 	}
+	// current_date y now()::date deben caer en el mismo día que las fechas que
+	// calcula Go. Con TZ=America/Bogota y una base en UTC, de 7 p. m. a
+	// medianoche la base ya vive en el día siguiente: los documentos salían
+	// emitidos mañana y los reportes del día no los encontraban.
+	if tz := sessionTimeZone(os.Getenv("TZ")); tz != "" {
+		if _, set := params["timezone"]; !set {
+			params["timezone"] = tz
+		}
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -58,6 +68,20 @@ func Open(ctx context.Context, url string, opts Options) (*pgxpool.Pool, error) 
 		return nil, fmt.Errorf("no se pudo conectar a PostgreSQL: %w", err)
 	}
 	return pool, nil
+}
+
+// sessionTimeZone convierte la variable TZ del proceso en la zona de la
+// sesión de PostgreSQL: el mismo nombre IANA, si Go lo reconoce. Vacía o
+// inválida deja la de la base.
+func sessionTimeZone(tz string) string {
+	tz = strings.TrimPrefix(strings.TrimSpace(tz), ":")
+	if tz == "" || tz == "Local" || strings.HasPrefix(tz, "/") {
+		return ""
+	}
+	if _, err := time.LoadLocation(tz); err != nil {
+		return ""
+	}
+	return tz
 }
 
 // Migrate aplica en orden las migraciones que aún no se han ejecutado.
